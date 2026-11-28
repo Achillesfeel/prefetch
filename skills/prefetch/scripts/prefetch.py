@@ -134,8 +134,9 @@ def read_one(gh, path, jq, first_line=False, max_bytes=0, paginate=False, deadli
         except ValueError as exc:
             row.update(error=f"GitHub CLI output is not JSON: {exc}")
             return row
-        if jq is None and not raw.strip():
-            row["note"] = "empty response"
+        if not raw.strip():
+            row["note"] = ("--jq produced no output: the filter may not fit this reply" if jq is not None
+                           else "empty response")
         row.update(ok=True, exit=0, data=data)
         return row
     return row
@@ -158,6 +159,18 @@ def find_gh(environ=None):
         if os.path.isfile(candidate) and (os.name == "nt" or os.access(candidate, os.X_OK)):
             return candidate
     return None
+
+
+def list_entries(text):
+    """One endpoint per line, optionally followed by a tab and a --jq filter for that endpoint only."""
+    entries = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        path, tab, jq = line.partition("\t")
+        entries.append((path.strip(), jq.strip() if tab and jq.strip() else None))
+    return entries
 
 
 def read_list_file(path):
@@ -186,21 +199,26 @@ def main(argv=None):
     parser.add_argument("--jsonl", action="store_true",
                         help="Print each row as a JSON line (with 'index') as soon as it finishes.")
     args = parser.parse_intermixed_args(argv)
-    if args.first_line and args.jq is None:
-        parser.error("--first-line requires --jq.")
+    if args.first_line and args.paginate:
+        parser.error("--first-line cannot be combined with --paginate: it would keep only the first line "
+                     "of all pages together. Use --jq with --paginate and take the lines you need.")
     if args.max_bytes < 0:
         parser.error("--max-bytes must be 0 or greater.")
     if not args.deadline > 0:
         parser.error("--deadline must be greater than 0.")
-    paths = list(args.paths)
+    entries = [(path, args.jq) for path in args.paths]
     try:
         if args.list_file:
-            paths.extend(line.strip() for line in read_list_file(args.list_file).splitlines() if line.strip())
-        paths = [endpoint(path) for path in paths]
+            entries.extend((path, jq if jq is not None else args.jq)
+                           for path, jq in list_entries(read_list_file(args.list_file)))
+        entries = [(endpoint(path), jq) for path, jq in entries]
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
-    if not paths:
+    if not entries:
         parser.error("Name at least one REST endpoint.")
+    if args.first_line and any(jq is None for _, jq in entries):
+        parser.error("--first-line requires a --jq filter for every endpoint.")
+    paths = [path for path, _ in entries]
     gh = find_gh()
     if not gh:
         parser.error("GitHub CLI (gh) is unavailable in this task.")
@@ -214,8 +232,8 @@ def main(argv=None):
 
     pool = ThreadPoolExecutor(max_workers=min(args.jobs, len(paths)))
     try:
-        futures = [pool.submit(read_one, gh, path, args.jq, args.first_line, args.max_bytes,
-                               args.paginate, deadline_at) for path in paths]
+        futures = [pool.submit(read_one, gh, path, jq, args.first_line, args.max_bytes,
+                               args.paginate, deadline_at) for path, jq in entries]
         index = {future: i for i, future in enumerate(futures)}
         try:
             for future in as_completed(futures, timeout=max(0, deadline_at - time.monotonic())):

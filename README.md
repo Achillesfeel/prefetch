@@ -21,8 +21,8 @@ Most agent time on GitHub work goes on fetching: one `gh api` call, wait, read, 
 - **Safe output.**
   - `--max-bytes` (default 1 MB) stops one huge response from flooding the context.
   - An HTML proxy page or a non-JSON reply becomes a failed row. Invalid UTF-8 is replaced and flagged.
-- **Projections.** `--jq` with gh's filter syntax. `--first-line` gives clean commit subjects.
-- **Commit metadata without fetching.** A local-git recipe (bash and PowerShell) gives subjects for a list of SHAs:
+- **Projections.** `--jq` with gh's filter syntax, one filter for the whole batch or a separate one per endpoint in the `--list-file` (endpoint, tab, filter). `--first-line` gives clean commit subjects, and a filter that matches nothing is flagged.
+- **Commit metadata without fetching.** A local-git recipe (bash and PowerShell, both run-tested) gives subjects for a list of SHAs:
   - It keeps input order and duplicates.
   - It reports missing IDs and non-commit objects instead of failing the whole command or printing a blob.
   - With `GIT_NO_LAZY_FETCH`, nothing is fetched from a promisor remote.
@@ -43,7 +43,7 @@ prefetch is the fetch half of a cheap fan-out. Pull a big batch from GitHub with
 python3 -m pytest -q tests
 ```
 
-- **11 offline tests, with 50 subtests.** One check group covers each issue fixed before release.
+- **16 offline tests, with 50 subtests.** One check group covers each issue fixed before release.
 - **Evals.** `skills/prefetch/evals/` holds three skill-creator cases: a mixed batch with failures, commit subjects with a duplicate, a missing ID and a blob, and a paginated list with a size cap and deadline. They run against the stand-in `gh` in `evals/fakebin/`, so they never touch real GitHub: put that folder first on PATH. In the pre-release run, all 18 assertions passed.
 
 ## Licence

@@ -128,3 +128,46 @@ class FixTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LaunchFixTests(unittest.TestCase):
+    """Found by the skill-creator live test before launch."""
+
+    def test_list_file_can_give_each_endpoint_its_own_filter(self):
+        d = tempfile.mkdtemp(); f = Path(d, "l.txt")
+        f.write_text("repos/a/b/commits/x\t.commit.message\nrepos/a/b/pulls/1\t.state\nrepos/a/b\n", encoding="utf-8")
+        seen = {}
+        def r(cmd, **k):
+            seen[cmd[-1]] = cmd[cmd.index("--jq") + 1] if "--jq" in cmd else None
+            return cp(cmd, 0, b'"v"\n' if "--jq" in cmd else b'{"x":1}')
+        code, out, err = cli(batch, ["--list-file", str(f)], r)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(seen, {"repos/a/b/commits/x": ".commit.message", "repos/a/b/pulls/1": ".state", "repos/a/b": None})
+        self.assertEqual(rows(out)[2]["data"], {"x": 1})
+
+    def test_command_line_jq_is_the_default_for_list_lines_without_one(self):
+        d = tempfile.mkdtemp(); f = Path(d, "l.txt"); f.write_text("a\nb\t.y\n", encoding="utf-8")
+        seen = {}
+        def r(cmd, **k):
+            seen[cmd[-1]] = cmd[cmd.index("--jq") + 1]
+            return cp(cmd, 0, b"v\n")
+        code, out, err = cli(batch, ["--jq", ".x", "--list-file", str(f)], r)
+        self.assertEqual((code, seen), (0, {"a": ".x", "b": ".y"}))
+
+    def test_empty_filter_output_is_flagged(self):
+        code, out, _ = cli(batch, ["--jq", ".commit.message", "repos/a/b/pulls/1"], lambda cmd, **k: cp(cmd, 0, b"\n"))
+        r = rows(out)[0]
+        self.assertTrue(r["ok"])
+        self.assertIn("filter may not fit", r.get("note", ""))
+
+    def test_first_line_with_paginate_is_refused(self):
+        code, out, err = cli(batch, ["--jq", ".title", "--first-line", "--paginate", "repos/a/b/issues"],
+                             lambda cmd, **k: cp(cmd, 0, b"t\n"))
+        self.assertEqual(code, 2)
+        self.assertIn("--paginate", err)
+
+    def test_first_line_needs_a_filter_for_every_endpoint(self):
+        d = tempfile.mkdtemp(); f = Path(d, "l.txt"); f.write_text("a\t.x\nb\n", encoding="utf-8")
+        code, out, err = cli(batch, ["--first-line", "--list-file", str(f)], lambda cmd, **k: cp(cmd, 0, b"v\n"))
+        self.assertEqual(code, 2)
+        self.assertIn("every endpoint", err)

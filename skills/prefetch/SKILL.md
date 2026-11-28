@@ -75,7 +75,7 @@ For independent GitHub REST reads:
 
 For commit subjects, or the first line of a text field, use the built-in `--first-line` with a plain field selector.
 
-`--jq`, `--first-line`, `--paginate` and `--max-bytes` apply to every endpoint in one run. Run endpoints that need different filters as separate batches, or the filter is applied to replies it does not fit. With `--paginate --jq`, `--first-line` keeps only the first line of the whole output, so it drops later pages.
+A `--jq` given on the command line applies to every endpoint. For a mixed batch, give each endpoint its own filter in the `--list-file`: put the endpoint, a tab, then the filter (for example `repos/OWNER/REPO/pulls/7<TAB>.state`). Lines without a filter use the command-line `--jq`, if any. A filter that produces nothing is still ok, but the row gets a `note` saying the filter may not fit that reply, so check it. `--first-line` needs a filter for every endpoint, and it is refused with `--paginate`, because it would keep only the first line of all the pages together. `--paginate` and `--max-bytes` always apply to the whole batch.
 
 Quoting jq filters:
 - Prefer filters that need no double quotes, such as `.commit.message`.
