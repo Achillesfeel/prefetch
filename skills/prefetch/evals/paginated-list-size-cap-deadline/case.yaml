@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: paginated-list-size-cap-deadline
+expected_outcome: |
+  Paginated issues merge into one 6-item list when under the cap; a too-large response becomes a failed row with bytes; the slow request becomes an exit 124 row at the deadline.

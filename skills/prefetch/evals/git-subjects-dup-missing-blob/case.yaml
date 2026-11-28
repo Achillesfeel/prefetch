@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: git-subjects-dup-missing-blob
+expected_outcome: |
+  Output has 5 lines in input order: C1 subject, C2 subject, C1 subject again, missing reported as a gap, blob reported as [blob]; no pager hang, no raw blob content.

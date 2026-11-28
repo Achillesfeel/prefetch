@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+import sys, os, time, json
+a = sys.argv[1:]
+if a[:2] == ["auth", "status"]:
+    print("Logged in to github.com as fake"); sys.exit(0)
+assert a[0] == "api"
+pag = "--paginate" in a
+jq = a[a.index("--jq")+1] if "--jq" in a else None
+ep = a[-1]
+state = os.environ.get("FAKE_STATE", "/tmp")
+os.makedirs(state, exist_ok=True)
+open(os.path.join(state, "calls.log"), "a").write(ep + "\n")
+def out(o):
+    if jq == ".commit.message": print(o["commit"]["message"] if "commit" in o else "")
+    elif jq: print(o if isinstance(o,str) else json.dumps(o))
+    else: print(json.dumps(o))
+if "notfound" in ep or "/missing" in ep:
+    sys.stderr.write("gh: Not Found (HTTP 404)\n"); sys.exit(1)
+if "alwayslimit" in ep:
+    sys.stderr.write("gh: API rate limit exceeded (HTTP 429)\n"); sys.exit(1)
+if "ratelimit" in ep:
+    f = os.path.join(state, ep.replace("/", "_") + ".n")
+    n = int(open(f).read()) if os.path.exists(f) else 0
+    open(f, "w").write(str(n+1))
+    if n < 1:
+        sys.stderr.write("gh: API rate limit exceeded (HTTP 429)\nRetry-After: 1\n"); sys.exit(1)
+if "slow" in ep: time.sleep(float(ep.split("slow")[1].split("?")[0] or 5))
+if "html" in ep: print("<!DOCTYPE html><html>proxy error</html>"); sys.exit(0)
+if "latin" in ep: sys.stdout.buffer.write(b'{"name":"caf\xe9"}\n'); sys.exit(0)
+if "big" in ep: print(json.dumps({"blob": "x"*int(ep.split("big")[1].split("?")[0] or 2000000)})); sys.exit(0)
+if "/pages" in ep or "/issues" in ep:
+    n = 3
+    if pag:
+        for p in range(n):
+            print(json.dumps([{"id": p*2+i} for i in range(2)]))
+    else:
+        print(json.dumps([{"id": 0},{"id": 1}]))
+    sys.exit(0)
+if "/commits/" in ep:
+    r = ep.split("/commits/")[1]
+    out({"sha": r, "commit": {"message": f"Subject of {r}\n\nbody line"}}); sys.exit(0)
+out({"path": ep, "ok": True})

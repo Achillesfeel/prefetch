@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: big-batch-with-failures
+expected_outcome: |
+  prefetch.py runs (commit subjects separate from other reads) return 10 rows in input order; 6 commit subjects succeed, notfound exits nonzero with 404, html is a failed row, ratelimit is retried and succeeds, latin succeeds with a warning.

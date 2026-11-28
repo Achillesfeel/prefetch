@@ -1,0 +1,14 @@
+{
+  "name": "prefetch",
+  "owner": {
+    "name": "Achillesfeel"
+  },
+  "description": "prefetch: parallel read-only GitHub batch reads for Claude Code.",
+  "plugins": [
+    {
+      "name": "prefetch",
+      "source": "./",
+      "description": "Prefetch many independent GitHub reads at once: parallel read-only gh api GET requests with rate-limit retries, paging, a size cap, a deadline and streamed rows, plus a local-git recipe for commit metadata that never fetches. Fetch first, then work."
+    }
+  ]
+}
