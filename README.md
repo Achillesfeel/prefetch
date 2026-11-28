@@ -9,6 +9,8 @@ Most agent time on GitHub work goes on fetching: one `gh api` call, wait, read, 
 /plugin install prefetch@prefetch
 ```
 
+This marketplace also lists [bare-agents](https://github.com/Achillesfeel/bare-agents), so the pair installs from one place: add `/plugin install bare-agents@prefetch`. Each [release](https://github.com/Achillesfeel/prefetch/releases) also has a source zip.
+
 ## What it does
 
 - **Parallel reads.** Up to 16 `gh api` GET requests at once (`--jobs`, default 8). Read-only: relative REST endpoints only. Writes, GraphQL in any spelling, full URLs, `..` paths (even percent-encoded) and options posing as paths are all refused.
@@ -48,4 +50,4 @@ python3 -m pytest -q tests
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT, copyright 2026 Datasets Frontier. See [LICENSE](LICENSE). Changes are listed in [CHANGELOG.md](CHANGELOG.md).

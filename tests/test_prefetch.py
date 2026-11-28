@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 
 script = Path(__file__).resolve().parents[1] / "skills/prefetch/scripts/prefetch.py"
-spec = importlib.util.spec_from_file_location("gh_batch", script)
+spec = importlib.util.spec_from_file_location("prefetch", script)
 batch = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(batch)
 
