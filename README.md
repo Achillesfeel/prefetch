@@ -1,13 +1,21 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/banner-light.svg">
+  <img alt="prefetch, a Claude Code plugin by Datasets Frontier" src=".github/assets/banner-light.png" width="100%">
+</picture>
+
 # prefetch
 
 Prefetch many independent GitHub reads at once, from Claude Code.
-
-Most agent time on GitHub work goes on fetching: one `gh api` call, wait, read, the next call. prefetch does it all up front. Give it the endpoints a task will read, and it runs them in parallel through your existing `gh` login, then hands back every result in input order. Fetch first, then work.
 
 ```
 /plugin marketplace add Achillesfeel/prefetch
 /plugin install prefetch@prefetch
 ```
+
+A Claude Code plugin by [Datasets Frontier](https://www.datasetsfrontier.com).
+
+Most agent time on GitHub work goes on fetching: one `gh api` call, wait, read, the next call. prefetch does it all up front. Give it the endpoints a task will read, and it runs them in parallel through your existing `gh` login, then hands back every result in input order. Fetch first, then work.
 
 This marketplace also lists [bare-agents](https://github.com/Achillesfeel/bare-agents), so the pair installs from one place: add `/plugin install bare-agents@prefetch`. Each [release](https://github.com/Achillesfeel/prefetch/releases) also has a source zip.
 
