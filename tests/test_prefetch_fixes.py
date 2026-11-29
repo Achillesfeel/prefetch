@@ -1,5 +1,5 @@
 """Regression tests for the 2026-11-28 fixes: one check group per known issue (see SKILL.md)."""
-import contextlib, importlib.util, io, json, subprocess, sys, time, tempfile, os
+import contextlib, importlib.util, io, json, subprocess, time, tempfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -91,8 +91,8 @@ def p10(b):
     t = time.time()
     out, err = io.StringIO(), io.StringIO()
     with patch.object(b, "find_gh", return_value="gh"), patch.object(b.subprocess, "run", side_effect=r), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        try: code = b.main(["--deadline", "1", "fast", "slow"])
-        except SystemExit as e: code = e.code
+        try: b.main(["--deadline", "1", "fast", "slow"])
+        except SystemExit: pass
     el = time.time() - t; rs = rows(out.getvalue())
     byp = {x["path"]: x for x in rs} if isinstance(rs, list) else {}
     dl = el < 3.5 and byp.get("slow", {}).get("exit") == 124 and byp.get("fast", {}).get("ok")
