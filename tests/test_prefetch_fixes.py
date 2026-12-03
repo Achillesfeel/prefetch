@@ -126,10 +126,6 @@ class FixTests(unittest.TestCase):
                     self.assertTrue(ok)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class LaunchFixTests(unittest.TestCase):
     """Found by the skill-creator live test before launch."""
 
@@ -171,3 +167,7 @@ class LaunchFixTests(unittest.TestCase):
         code, out, err = cli(batch, ["--first-line", "--list-file", str(f)], lambda cmd, **k: cp(cmd, 0, b"v\n"))
         self.assertEqual(code, 2)
         self.assertIn("every endpoint", err)
+
+
+if __name__ == "__main__":
+    unittest.main()

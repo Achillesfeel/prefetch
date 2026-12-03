@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3 (3 December 2026)
+
+- The skill and script are unchanged.
+- Running `tests/test_prefetch_fixes.py` directly now runs all six of its tests. Before, it stopped after the first and still said OK.
+- A new test runs each test file directly and checks it runs every test in it.
+
 ## 1.0.2 (30 November 2026)
 
 - The skill and script are unchanged.

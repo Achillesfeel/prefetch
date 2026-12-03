@@ -53,7 +53,7 @@ prefetch is the fetch half of a cheap fan-out. Pull a big batch from GitHub with
 python3 -m pytest -q tests
 ```
 
-- **16 offline tests, with 50 subtests.** One check group covers each issue fixed before release.
+- **17 offline tests, with 52 subtests.** One check group covers each issue fixed before release. One test runs each test file directly and checks it runs every test in it.
 - **Evals.** `skills/prefetch/evals/` holds three skill-creator cases: a mixed batch with failures, commit subjects with a duplicate, a missing ID and a blob, and a paginated list with a size cap and deadline. They run against the stand-in `gh` in `evals/fakebin/`, so they never touch real GitHub: put that folder first on PATH. In the pre-release run, all 18 assertions passed.
 
 ## Licence
