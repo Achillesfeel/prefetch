@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0 (4 December 2026)
+
+- **Context packets.** `scripts/packet.py` reads a brief that names files as `path` or `path:line` and writes a small `PREFETCH.md`: the commands to run, the numbered lines around each named line, and the test lines that mention each named file.
+- **Folder packets.** `scripts/folder_packet.py` packs a whole folder into one file for an agent that has no tools: its size, a tree with counts, and each text file (whole when short, its start when long). Notes and results come first, so the size limit cuts bulk.
+- Both packet scripts read only inside the folder they are given, never follow a link out of it, and never open a file whose name looks like a secret.
+- SKILL.md is rewritten around one table: what each fetch is for, the best-value setup, and what to warn about. The GitHub and local-git recipes moved, unchanged, to `references/`.
+- The launching chat runs prefetch. The agents it feeds need neither this skill nor any tool.
+- 82 offline tests.
+
 ## 1.0.2 (30 November 2026)
 
 - The skill and script are unchanged.
