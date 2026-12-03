@@ -38,7 +38,7 @@ Installing packages and downloading a model are the user's decision. Say what wi
 
 ## Batch size: the user's machine decides
 
-`--batch` takes a number, or `low`, `middle` or `upper` (8, 16, 32). A bigger batch embeds faster until the card's memory is full; past that it slows sharply. Offer the user the three settings and start at `middle`.
+`--batch` takes a number, or `low`, `middle` or `upper` (8, 16, 32). **On a graphics card, start at `low`.** In a later, closer measurement on the same card the smallest batch was the fastest at every chunk length, and filling the card's memory stalled it. A larger batch is for a card that the timing shows it helps. Time it on the machine in front of you with `--probe`.
 
 One measured example, on a laptop with an 8 GB card:
 

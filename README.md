@@ -38,6 +38,7 @@ This marketplace also lists [bare-agents](https://github.com/Achillesfeel/bare-a
   - It keeps input order and duplicates.
   - It reports missing IDs and non-commit objects instead of failing the whole command or printing a blob.
   - With `GIT_NO_LAZY_FETCH`, nothing is fetched from a promisor remote.
+- **A live directory.** `count.py` counts a whole tree and finds every exact copy with no model and no tokens (320,000 files in about three minutes on one laptop). `index.py` builds a warm index that can be stopped and started and never embeds the same content twice. `holder.py` keeps it in RAM, folds changes in and writes a `LIVE` notice; `bridge.py` lets an agent or a script confirm one finding against the real lines in a tenth of a second.
 - **Meaning packets.** `scripts/meaning_packet.py` finds the code a plain-language report is about, when the report names no file.
   - It always ranks by keywords, with the standard library alone. With an embedding model and a runtime installed it also ranks by meaning on your graphics card and merges the two.
   - On 54 real bugs with every file name stripped from the reports, the faulty line was in a 24,000-byte packet 33 times with keywords and 47 times with two models merged in. No-tools Haiku readers then named the right file and line 31 and 45 times, with 2 wrong answers in 270.
@@ -78,7 +79,7 @@ prefetch is the fetch half of a cheap fan-out. [bare-agents](https://github.com/
 python3 -m pytest -q tests
 ```
 
-- **96 offline tests.** One check group covers each issue fixed before release. `tests/test_packet.py` covers context packets and `tests/test_folder_packet.py` folder packets and `tests/test_meaning_packet.py` meaning packets (with a stand-in model, so no graphics card is needed), each limit included. pytest is optional: `python -m unittest discover -s tests` runs the same tests.
+- **101 offline tests.** One check group covers each issue fixed before release. `tests/test_packet.py` covers context packets and `tests/test_folder_packet.py` folder packets and `tests/test_meaning_packet.py` meaning packets (with a stand-in model, so no graphics card is needed), each limit included. pytest is optional: `python -m unittest discover -s tests` runs the same tests.
 - **Evals.** `skills/prefetch/evals/` holds three skill-creator cases: a mixed batch with failures, commit subjects with a duplicate, a missing ID and a blob, and a paginated list with a size cap and deadline. They run against the stand-in `gh` in `evals/fakebin/`, so they never touch real GitHub: put that folder first on PATH. In the pre-release run, all 18 assertions passed.
 
 ## Licence
