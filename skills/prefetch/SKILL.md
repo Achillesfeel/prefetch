@@ -21,6 +21,8 @@ An agent pays for its whole conversation again every time it stops to run a tool
 | A whole job for one strong agent with no tools | A pack of the whole files it needs, numbered | Two passes: the agent answers, a script runs the answer, a second prompt carries what the script found |
 | Three or more GitHub REST reads | `scripts/prefetch.py` | One call for the batch, up to 16 at once |
 | The subjects of a list of commit SHAs | The local Git recipe | No fetch, input order kept |
+| A big tree: what is in it, and what is a copy of what | **Tokenless count** (`scripts/count.py`) | Run it first. No model and no tokens: 320,000 files counted and every possible copy hashed in about three minutes |
+| The same tree asked about again and again, or one finding to check exactly | **Live directory** (`index.py`, `holder.py`, `bridge.py`) | Index once, hold it in RAM, and answer from memory: exact lines in a tenth of a second |
 | A lookup many agents need | One script of your own, run once | Hand every agent the result as a file |
 
 **How much runs at once depends on the user's machine and plan.** Nothing here assumes a size. Before the first run on a machine, time it: `meaning_packet.py --probe` for the graphics card, and the bare-agents plugin's `calibrate.py` for how many agents to run side by side. Offer the user low, middle or upper and use what they pick.
@@ -90,11 +92,29 @@ claude -p --model haiku --tools "" --disable-slash-commands --strict-mcp-config 
 
 That line is for bash. In PowerShell, pipe the prompt in instead: `Get-Content prompt.md -Raw | claude -p ... > answer.md`.
 
+## A live directory
+
+For a tree too big to fetch from each time, do the fetching once and keep it.
+
+1. **Count** it with `count.py`: free, and it shows how much is copies before anything is read.
+2. **Index** it with `index.py`: stop and start as you like; only new content is embedded.
+3. **Hold** it with `holder.py keep ... --reserve`: one process keeps it in RAM, folds changes in, and writes `LIVE.json` as the notice that the directory is live.
+4. **Bridge** into it with `bridge.py`: `confirm <path> <line> "<words>"` lets an agent check one finding against the real lines instead of trusting a summary.
+
+Commands, measured numbers and limits: [references/live-directory.md](references/live-directory.md).
+
 ## Sizing a pack
 
-- Count about 2.5 bytes a token for numbered code and Markdown.
-- Leave room for the answer: 300,000 bytes suits a 200,000-token model.
-- Work out what the read will cost before building a large pack, and say it in the plan: 1 MB of code is about 420,000 tokens.
+Size a pack in tokens, not megabytes: the same megabyte holds very different amounts.
+
+| Content | Bytes a token | A safe pack for a 1,000,000-token model |
+|---|---|---|
+| Numbered source code | about 2.4 | 2.0 MB |
+| Run notes, tables, logs | about 1.7 | 1.2 MB |
+
+- Keep the pack under about 800,000 tokens, which leaves room for the longest answer (128,000 tokens). Twelve 2 MB packs of run notes were refused as too long; split in two, all 24 were read.
+- Haiku found 99 of 100 planted markers in packs from 0.5 to 2.3 MB of code, in 12 to 30 seconds each.
+- Work out what the read will cost and say it in the plan. Haiku read 14.4 million tokens for $14.52.
 
 ## Safety
 
@@ -117,6 +137,7 @@ It runs `gh api` GET requests in parallel through the existing `gh` login, retri
 
 Read one only when you need it.
 
+- [references/live-directory.md](references/live-directory.md): the count, the warm index, the holder and the bridge, with commands and measured numbers.
 - [references/meaning-packets.md](references/meaning-packets.md): setting up the graphics card, choosing a batch size, what the probe prints.
 - [references/packets.md](references/packets.md): every limit of the code and folder packet scripts, the rows they print, the full secret list.
 - [references/github-reads.md](references/github-reads.md): mixed filters, paging, jq quoting on PowerShell, long batches.
