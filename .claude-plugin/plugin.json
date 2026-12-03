@@ -1,7 +1,7 @@
 {
   "name": "prefetch",
-  "version": "1.2.0",
-  "description": "Fetch everything a job will read before the work starts. Context packets for headless agents: the code and tests a brief names, or a whole folder for an agent with no tools. Parallel read-only gh api GET requests with rate-limit retries, paging, a size cap, a deadline and streamed rows. A local-git recipe for commit metadata that never fetches. The launching chat runs it; the agents need no skill and no tool.",
+  "version": "1.3.0",
+  "description": "Fetch everything a job will read before the work starts. Meaning packets find the code a plain-language report is about, by keywords and, optionally, an embedding model on your graphics card. Code packets and folder packets feed headless agents. Parallel read-only gh api GET requests, and a local-git recipe for commit metadata that never fetches. The launching chat or an orchestrator runs it; the agents that read need no skill and no tool.",
   "author": {
     "name": "Datasets Frontier"
   },

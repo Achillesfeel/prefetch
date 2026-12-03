@@ -38,6 +38,10 @@ This marketplace also lists [bare-agents](https://github.com/Achillesfeel/bare-a
   - It keeps input order and duplicates.
   - It reports missing IDs and non-commit objects instead of failing the whole command or printing a blob.
   - With `GIT_NO_LAZY_FETCH`, nothing is fetched from a promisor remote.
+- **Meaning packets.** `scripts/meaning_packet.py` finds the code a plain-language report is about, when the report names no file.
+  - It always ranks by keywords, with the standard library alone. With an embedding model and a runtime installed it also ranks by meaning on your graphics card and merges the two.
+  - On 54 real bugs with every file name stripped from the reports, the faulty line was in a 24,000-byte packet 33 times with keywords and 47 times with two models merged in. No-tools Haiku readers then named the right file and line 31 and 45 times, with 2 wrong answers in 270.
+  - `--probe` says what your machine has, times every device and names the fastest. How much runs at once is set by your machine: pick low, middle or upper.
 - **Folder packets for agents with no tools.** `scripts/folder_packet.py` packs a folder into one file: its size, a tree with counts, and the start of each text file.
   - Notes and results come before code, so the size limit (default 300,000 bytes) cuts bulk, not findings. It says how many files it showed out of how many.
   - It never follows a link out of the folder and never opens a file that looks like a secret.
@@ -74,7 +78,7 @@ prefetch is the fetch half of a cheap fan-out. [bare-agents](https://github.com/
 python3 -m pytest -q tests
 ```
 
-- **82 offline tests.** One check group covers each issue fixed before release. `tests/test_packet.py` covers context packets and `tests/test_folder_packet.py` folder packets, each limit included. pytest is optional: `python -m unittest discover -s tests` runs the same tests.
+- **96 offline tests.** One check group covers each issue fixed before release. `tests/test_packet.py` covers context packets and `tests/test_folder_packet.py` folder packets and `tests/test_meaning_packet.py` meaning packets (with a stand-in model, so no graphics card is needed), each limit included. pytest is optional: `python -m unittest discover -s tests` runs the same tests.
 - **Evals.** `skills/prefetch/evals/` holds three skill-creator cases: a mixed batch with failures, commit subjects with a duplicate, a missing ID and a blob, and a paginated list with a size cap and deadline. They run against the stand-in `gh` in `evals/fakebin/`, so they never touch real GitHub: put that folder first on PATH. In the pre-release run, all 18 assertions passed.
 
 ## Licence

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0 (4 December 2026)
+
+- **Meaning packets.** `scripts/meaning_packet.py` finds the code a plain-language report is about, when the report names no file. It always ranks by keywords, with the standard library alone. With an embedding model and a runtime installed it also ranks by meaning on your graphics card and merges the two. Give `--model-dir` twice to merge two models.
+- `--probe` says what the machine has, times every device and names the fastest. A laptop often lists its built-in graphics chip before its real card, so the choice is made by timing. `--batch` takes low, middle or upper: how much runs at once is set by your machine.
+- `--wide-bytes` writes a larger packet per report in the same run, for a second pass when a reader answers "not in packet".
+- One measured example: on 54 real bugs with every file name stripped from the reports, the faulty line was in a 24,000-byte packet 33 times with keywords and 47 times with two models merged in.
+- SKILL.md now lists the good options only, one per kind of job.
+- 96 offline tests. The meaning path is tested with a stand-in model, so no graphics card is needed.
+
 ## 1.2.0 (4 December 2026)
 
 - **Context packets.** `scripts/packet.py` reads a brief that names files as `path` or `path:line` and writes a small `PREFETCH.md`: the commands to run, the numbered lines around each named line, and the test lines that mention each named file.
