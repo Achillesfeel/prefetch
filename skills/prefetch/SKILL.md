@@ -1,6 +1,6 @@
 ---
 name: prefetch
-description: Fetch everything a job will read before the work starts, with a script, so the work is not spent on fetching. Use it before launching headless or bare agents, to build each one a packet of what it must read (the code and tests its brief names, or a whole folder for an agent with no tools); whenever a task needs three or more read-only GitHub REST calls (commits, PRs, issues, files, releases, API pages); and for the subjects of a list of commit SHAs. Also use it when someone asks how to cut an agent's tool calls, turns or cost, or whether an agent can work with no tools. The launching chat runs it; the agents need neither this skill nor any tool. Not for step-by-step debugging where each read depends on the last, one or two reads, writes, GraphQL, or a chat's own local reads.
+description: Fetch everything a job will read before the work starts, with a script, so the work is not spent on fetching. Use it before launching headless or bare agents, to build each one a packet of what it must read (the code a plain-language report is about, the code and tests a brief names, or a whole folder); whenever a task needs three or more read-only GitHub REST calls (commits, PRs, issues, files, releases, API pages); and for the subjects of a list of commit SHAs. Also use it when someone asks how to cut an agent's tool calls, turns or cost, how to find the code for a bug report, whether an agent can work with no tools, or how to use a graphics card to prepare what agents read. The launching chat or an orchestrator agent runs it; the agents that read need neither this skill nor any tool. Not for step-by-step debugging where each read depends on the last, one or two reads, writes, GraphQL, or a chat's own local reads.
 ---
 
 # Prefetch
@@ -9,20 +9,46 @@ Fetch first, then work. A script gathers what the job will read, so the work sta
 
 An agent pays for its whole conversation again every time it stops to run a tool. So a job's cost follows its turns times its context, and reading that a script did beforehand costs no turns.
 
-**You run these scripts, in the chat that launches the agents.** Put the result in each agent's prompt or folder. The agents need no skill and no tool for it.
+**Whoever launches the agents runs these scripts:** this chat, or one orchestrator agent that holds only this skill. The agents that read get the result in their prompt and need no skill and no tool.
 
-## What it is for
+## Pick the packet
 
-| Use it for | Best value | Warn the user |
+| The job | Use | Best value |
 |---|---|---|
-| **Code packet** (`scripts/packet.py`): the code and tests an agent's brief names | Sonnet or Haiku agents with tools, one small fix each. Packets of about 4,000 bytes: 2.3 minutes against 2.9, same cost | No gain shown for Opus. Do not hand a tooled agent a whole project: it is re-read every turn and cost 28 to 43% more |
-| **Folder packet** (`scripts/folder_packet.py`): a whole folder for an agent with no tools | Haiku, one packet each, no tools. About $0.14 a folder of up to 90,000 files, under a minute | It shows the start of a few hundred files. It answers "what is this", not "is this a copy of that". Do not delete on its word |
-| **Everything in the prompt, no tools**: a pack of whole files, then a second prompt with what a script found wrong | One strong agent, two passes: 71 of 71 planted faults for $6.32, against 70 for $7.01 with tools and skills | Cost is the limit. 1 MB of code is about 420,000 tokens: $6.72 a read on Fable. Say the cost before building a big pack |
-| **GitHub reads** (`scripts/prefetch.py`): three or more REST GETs at once | One call for the whole batch, up to 16 at a time | Check each row. Write the full `owner/repo`. A local copy cannot answer a question about GitHub's current state |
-| **Commit subjects** from local Git | The recipe in the reference: no fetch, input order kept | A single `git show` over all the IDs drops duplicates and fails on one missing ID |
-| **A lookup many agents need** (which files are copies, where a symbol is used) | One tested script of your own, run once, its result handed to every agent | Agents left to search for themselves can hang: 14 of 15 once timed out on their own search scripts |
+| A report in plain words that names no file: "find the code this is about" | **Meaning packet** (`scripts/meaning_packet.py`) | Keywords merged with an embedding model on the graphics card, then one Haiku reader with no tools per report |
+| A brief that names files as `path` or `path:line` | **Code packet** (`scripts/packet.py`) | Sonnet or Haiku agents with tools, one small fix each, packets of about 4,000 bytes |
+| A question about a folder as a whole | **Folder packet** (`scripts/folder_packet.py`) | One Haiku reader with no tools per folder, about 300,000 bytes each |
+| A whole job for one strong agent with no tools | A pack of the whole files it needs, numbered | Two passes: the agent answers, a script runs the answer, a second prompt carries what the script found |
+| Three or more GitHub REST reads | `scripts/prefetch.py` | One call for the batch, up to 16 at once |
+| The subjects of a list of commit SHAs | The local Git recipe | No fetch, input order kept |
+| A lookup many agents need | One script of your own, run once | Hand every agent the result as a file |
 
-Skip prefetch for step-by-step debugging, where each read depends on the last, and for one or two reads. In a chat, send independent reads of local files together in one tool call instead.
+**How much runs at once depends on the user's machine and plan.** Nothing here assumes a size. Before the first run on a machine, time it: `meaning_packet.py --probe` for the graphics card, and the bare-agents plugin's `calibrate.py` for how many agents to run side by side. Offer the user low, middle or upper and use what they pick.
+
+## Meaning packet
+
+```bash
+python3 -I -B "<installed skill>/scripts/meaning_packet.py" --root "<project>" --reports-dir reports --out-dir packets --wide-bytes 60000
+```
+
+- Each `reports/<name>.md` gives `packets/<name>.md`: the report, then the 40-line chunks of the project most likely to be what it is about, numbered, up to `--max-bytes` (default 24,000).
+- `--wide-bytes` also writes a larger packet per report in `packets/wide/`, in the same run. Use it for a second pass when a reader answers "not in packet".
+- The project is indexed once for all the reports in a run, so pass them together.
+- On Windows, write `python` where these examples say `python3`.
+
+It always ranks by keywords, with the standard library alone. When an embedding model and a runtime are installed it also ranks by meaning on the graphics card and merges the two. Give `--model-dir` twice to merge two models: that is the best result measured, and two small models fit in 8 GB of card memory.
+
+One measured example (54 real bugs, the reports stripped of every file name, 24,000-byte packets, a laptop with an 8 GB card):
+
+| Ranking | Faulty line in the packet | A no-tools Haiku reader then named the right file and line |
+|---|---|---|
+| Keywords | 33 of 54 | 31 |
+| Keywords and two models merged | 47 of 54 | 45 |
+| The same, 60,000-byte packet | 51 of 54 | |
+
+Readers almost never guessed: 2 wrong answers in 270. When the code was not in the packet they said so, which is what makes a second pass work. Ask for that in the steps: end with `ANSWER: path:line` or `ANSWER: not in packet`.
+
+**Setting up the graphics card** is optional and is the user's choice, because it installs packages and downloads a model. Run `meaning_packet.py --probe`: it says what is missing, times every device, and names the fastest. Steps and batch sizes: [references/meaning-packets.md](references/meaning-packets.md).
 
 ## Code packet
 
@@ -30,15 +56,11 @@ Skip prefetch for step-by-step debugging, where each read depends on the last, a
 python3 -I -B "<installed skill>/scripts/packet.py" --root "<project>" --brief "<job>/BLOCK.md" --command "python -m unittest tests.test_x"
 ```
 
-- On Windows, write `python` where these examples say `python3`.
 - `--root` is the folder the brief's paths belong to; nothing outside it is read.
 - `--command` is a test or run command for the agent, copied verbatim. Repeat it for more.
-- The brief names files as `path` or `path:line`. The packet is written as `PREFETCH.md` beside it.
-- For many briefs at once, pass `--list-file`.
+- The packet is written as `PREFETCH.md` beside the brief. For many briefs at once, pass `--list-file`.
 
-The packet holds the commands, the numbered lines around each named line, and the test lines that mention each named file. It stays under `--max-bytes` (default 24,000) and names what it left out.
-
-Put this line in each agent's prompt:
+It holds the commands, the numbered lines around each named line, and the test lines that mention each named file, under `--max-bytes` (default 24,000). Put this line in each agent's prompt:
 
 > Read `PREFETCH.md` first: it holds the code and tests your brief names, with line numbers. Open a file only for what the packet lacks.
 
@@ -48,34 +70,35 @@ Put this line in each agent's prompt:
 python3 -I -B "<installed skill>/scripts/folder_packet.py" --out-dir packets "<folder 1>" "<folder 2>"
 ```
 
-Each folder gives `packets/<folder name>.md`: its size, a tree two levels deep with counts and megabytes, the file types, then each text file, whole when short and its first 2,500 bytes when not. Notes and results come first, then code, then run output, so the size limit (default 300,000 bytes, about 120,000 tokens) cuts bulk, not findings. The last line says how many files were shown out of how many.
+Each folder gives `packets/<folder name>.md`: its size, a tree two levels deep with counts and megabytes, the file types, then each text file, whole when short and its first 2,500 bytes when not. Notes and results come first, then code, then run output, so the size limit (default 300,000 bytes, about 120,000 tokens) cuts bulk. The last line says how many files were shown out of how many.
 
-Give each packet to an agent with no tools. With the bare-agents plugin:
+In the steps, ask the reader to say what it could not tell from what it was shown. A folder packet answers "what is this and what matters in it".
+
+## Give a packet to a reader with no tools
+
+With the bare-agents plugin, which checks the agent's start load, caps its spend and keeps the whole answer:
 
 ```bash
-python3 "<bare-agents skill>/scripts/run_oneshot.py" --prompt-file steps.md --packets-dir packets --model haiku --jobs 3 --budget-usd 0.5
+python3 "<bare-agents skill>/scripts/run_oneshot.py" --prompt-file steps.md --packets-dir packets --model haiku --jobs 6 --budget-usd 0.2
 ```
 
-Without that plugin, join the steps and the packet into one prompt file and give the plain command. Keep every flag: each one keeps something out of the agent's context.
+Without that plugin, join the steps and the packet into one prompt file. Keep every flag: each one keeps something out of the agent's context.
 
 ```bash
-claude -p --model haiku --tools "" --disable-slash-commands --strict-mcp-config --mcp-config '{"mcpServers":{}}' --setting-sources "" --system-prompt "You are a careful reader." --max-turns 1 --max-budget-usd 0.5 < prompt.md > answer.md
+claude -p --model haiku --tools "" --disable-slash-commands --strict-mcp-config --mcp-config '{"mcpServers":{}}' --setting-sources "" --system-prompt "You are a careful reader." --max-turns 1 --max-budget-usd 0.2 < prompt.md > answer.md
 ```
 
 That line is for bash. In PowerShell, pipe the prompt in instead: `Get-Content prompt.md -Raw | claude -p ... > answer.md`.
-
-In the steps, ask the agent to say what it could not tell from what it was shown.
 
 ## Sizing a pack
 
 - Count about 2.5 bytes a token for numbered code and Markdown.
 - Leave room for the answer: 300,000 bytes suits a 200,000-token model.
-- A 1,000,000-token model read 2 MB in 8 seconds and missed nothing, so cost stops you before size does.
-- An agent with no tools cannot run what it wrote. Have a script run its answer, and send what the script found as a second prompt, with the answer and the code again.
+- Work out what the read will cost before building a large pack, and say it in the plan: 1 MB of code is about 420,000 tokens.
 
 ## Safety
 
-Both packet scripts read only inside the folder they are given and never follow a link out of it. They never open a file whose name looks like a secret (`.env`, `*.pem`, `*.key`, `credentials*`, `token.json` and the rest of the list in the reference), nor anything inside a `credentials`, `.ssh`, `.aws` or `.gnupg` folder.
+Every packet script reads only inside the folder it is given and never follows a link out of it. None opens a file whose name looks like a secret (`.env`, `*.pem`, `*.key`, `credentials*`, `token.json` and the rest of the list in the reference), nor anything inside a `credentials`, `.ssh`, `.aws` or `.gnupg` folder.
 
 The check goes by name. A packet copies whatever an ordinary file holds, so do not point one at a place where a key is written into a plain file.
 
@@ -87,13 +110,14 @@ python3 -I -B "<installed skill>/scripts/prefetch.py" --jq .commit.message --fir
 
 It runs `gh api` GET requests in parallel through the existing `gh` login, retries rate limits, pages, caps response size, stops at a deadline, and returns every result in input order with each failure on its own row.
 
-- Check the login first with `gh auth status`. If gh is missing or not logged in, stop and tell the user. Do not install gh or ask for a token.
-- A nonzero exit means at least one request failed; the other rows are still good.
+- Check the login first with `gh auth status`. If gh is missing or not logged in, stop and tell the user.
+- Write the full `owner/repo` in every endpoint, and check each row before depending on it.
 
 ## References
 
 Read one only when you need it.
 
-- [references/packets.md](references/packets.md): every limit of both packet scripts, the order of a packet's parts, the rows they print, the full secret list.
+- [references/meaning-packets.md](references/meaning-packets.md): setting up the graphics card, choosing a batch size, what the probe prints.
+- [references/packets.md](references/packets.md): every limit of the code and folder packet scripts, the rows they print, the full secret list.
 - [references/github-reads.md](references/github-reads.md): mixed filters, paging, jq quoting on PowerShell, long batches.
 - [references/local-git.md](references/local-git.md): the commit-subject recipe for bash and PowerShell, both run-tested. Copy it; do not rebuild it from memory.
