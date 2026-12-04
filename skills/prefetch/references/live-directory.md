@@ -59,7 +59,9 @@ python3 "<installed skill>/scripts/holder.py" keep "<root>" "<index>" --model "<
 - `keep` runs the holder and starts it again if it ever dies. A stop through the bridge ends both.
 - When it is ready it writes `LIVE.json` in the index folder: the process, the port, what is held, since when. That file is the notice other chats check. It is removed when the holder stops.
 - Every `--every` seconds, and on `bridge.py ... refresh`, it walks the tree, re-reads only changed files, embeds only new chunks, and writes them to the SSD copy too.
-- Before answering about a file it checks that one file's size and time on disk. A changed file is re-read then, and the answer says so.
+- Before answering about a file it checks that one file's size and time on disk. A changed file is re-read then, and the answer says so. A file not yet indexed is read only when a refresh would index it too: inside the root, no secret name or folder, a code or text type. Anything else is refused unread.
+- `--gpu-idle SECONDS` (default 30) frees the graphics card after that long without an embedding; the index stays in RAM, and the next question that needs an embedding reloads the model. Measured on an RTX 5050 with bge-small: a reload costs about 0.35 s on a quiet PC and about 1.7 s (0.4 to 3.6 s) while agents and tests run; holding costs about 260 MB of card memory. Raise it when questions come more than a minute apart on a busy PC. `0` holds the card for good.
+- `--card-timeout SECONDS` (default 60): one embedding that runs this long past 0.05 s a text is a stalled card. The holder ends at once with exit 3, which frees the card's memory, and `keep` starts it again from the SSD copy in about a second.
 - `--reserve` (Windows): other processes may read the index pieces but none may write, rename or delete them; the process's memory is kept in RAM; the computer does not sleep. All three end with the process.
 - It listens on this computer only and needs the token in `LIVE.json`. It changes nothing under the root.
 

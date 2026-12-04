@@ -127,17 +127,11 @@ def build(root, max_bytes, head):
                   "secrets_skipped": secrets}
 
 
-def is_packet(path):
-    with open(path, "rb") as f:
-        first = f.readline(len(MARKER) * 4)
-    return first.rstrip(b"\r\n") == MARKER.encode("utf-8")
-
-
 def make(index, folder, out, max_bytes, head):
     row = {"index": index, "folder": str(folder), "out": str(out), "ok": False}
     if not Path(folder).is_dir():
         return row | {"error": "not a folder"}
-    if out.exists() and not is_packet(out):
+    if out.exists() and not packet.is_packet(out, MARKER):
         return row | {"error": "the output file exists and is not a folder packet; not replaced"}
     try:
         text, facts = build(folder, max_bytes, head)

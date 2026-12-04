@@ -345,11 +345,11 @@ def render(brief_name, when, commands, excerpts, tests, missing, skipped, droppe
     return "\n".join(parts)
 
 
-def is_packet(path):
-    """True when the file's first line is this script's marker line."""
+def is_packet(path, marker=MARKER):
+    """True when the file's first line is the marker line (this script's, or the one a sibling script passes)."""
     with open(path, "rb") as f:
-        first = f.readline(len(MARKER) * 4)
-    return first.rstrip(b"\r\n") == MARKER.encode("utf-8")
+        first = f.readline(len(marker) * 4)
+    return first.rstrip(b"\r\n") == marker.encode("utf-8")
 
 
 def make_packet(index, item, clock):
@@ -379,13 +379,10 @@ ITEM_TYPES = {"root": str, "brief": str, "out": str, "commands": list, "span": i
 
 def read_list_file(path):
     """UTF-8 (with or without BOM) or UTF-16 with a BOM, as PowerShell 5's > writes."""
-    data = path.read_bytes()
-    encoding = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
-    try:
-        return data.decode(encoding)
-    except UnicodeDecodeError:
-        raise ValueError(f"Cannot decode list file {path} as {encoding}. "
-                         "Save it as UTF-8, or as UTF-16 with a BOM.") from None
+    text, bad = decode(path.read_bytes())
+    if bad:
+        raise ValueError(f"Cannot decode list file {path}. Save it as UTF-8, or as UTF-16 with a BOM.")
+    return text
 
 
 def list_items(text, defaults):

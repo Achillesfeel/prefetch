@@ -1,19 +1,17 @@
 """Warm index for prefetch : index a folder tree once, keep it on the SSD, and only redo what changed.
 
-  index.py build ROOT INDEX --model DIR [--seconds N] [--max-tokens 256] [--token-budget 16384] [--meter 10]
+  index.py build ROOT INDEX --model DIR [--seconds N] [--max-tokens 256] [--token-budget 16384]
   index.py status INDEX
-  index.py query INDEX --model DIR "plain words"
 
 build can be stopped and started as often as you like: it stops cleanly at --seconds, when a file named STOP
 appears in INDEX, or on Ctrl-C, and the next build carries on. A file is redone only when its size or modified
 time changed. A chunk whose exact text was seen before, anywhere in the tree, is never embedded twice.
 
-The meter prints, every --meter seconds: files done of files to do, megabytes read, chunks seen, chunks that were
+The meter prints, every 10 seconds: files done of files to do, megabytes read, chunks seen, chunks that were
 new, the rates, and where the time went. Three things can limit a run and the meter names the one that does:
   SSD   reading the files          CPU   cutting, hashing and tokenising          GPU   embedding
 """
 import argparse
-import hashlib
 import json
 import queue
 import sys
@@ -21,28 +19,16 @@ import threading
 import time
 from pathlib import Path
 
-import numpy as np
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import embed as gpu  # noqa: E402
 import meaning_packet as mp  # noqa: E402  (chunk rules, secret rules)
 import save  # noqa: E402
 
 EMBED_AT = 1024           # new chunks gathered before the card is called
+READERS = 16              # files read at once: an SSD answers several requests together
+METER_S = 10              # seconds between meter lines
 CHUNK, STEP = mp.CHUNK, mp.STEP
-
-
-def file_chunks(text):
-    lines = text.splitlines()
-    out = []
-    for a in range(0, max(1, len(lines)), STEP):
-        part = lines[a:a + CHUNK]
-        if part and any(s.strip() for s in part):
-            body = "\n".join(part)
-            out.append((a + 1, a + len(part), body, hashlib.blake2b(body.encode("utf-8", "replace"), digest_size=10).hexdigest()))
-        if a + CHUNK >= len(lines):
-            break
-    return out
+file_chunks = mp.file_chunks     # the one chunker lives in meaning_packet.py; holder.py reaches it as index.file_chunks
 
 
 class Meter:
@@ -63,6 +49,19 @@ class Meter:
                 f"GPU {parts['GPU']:.0f}s, save {saver.seconds:.1f}s | limited by {limit}")
 
 
+def to_do(root, texts, done):
+    """Files to redo: new ones, and finished ones whose size or modified time changed."""
+    todo = []
+    for rel, size in texts:
+        try:
+            now = (size, (Path(root) / rel).stat().st_mtime_ns)
+        except OSError:
+            continue
+        if done.get(rel) != now:
+            todo.append(rel)
+    return todo
+
+
 def build(a):
     root, out = Path(a.root), Path(a.index)
     g = gpu.Gpu(a.model, max_tokens=a.max_tokens, token_budget=a.token_budget)
@@ -72,10 +71,7 @@ def build(a):
     texts = [(rel, size) for rel, size in mp.folder_packet.scan(root)[0]
              if Path(rel).suffix.lower() in mp.CODE and size <= mp.MAX_FILE_BYTES]
     scan_s = time.perf_counter() - t
-    todo = []
-    for rel, size in texts:                       # a finished file is skipped unless its size changed; time is checked on read
-        if saver.done.get(rel, (None,))[0] != size:
-            todo.append(rel)
+    todo = to_do(root, texts, saver.done)
     meter.n["todo"] = len(todo)
     print(f"scan: {len(texts):,} text files in {scan_s:.0f}s ({len(texts) / max(scan_s, 1e-6):,.0f} files/s) | already indexed "
           f"{len(texts) - len(todo):,} | to do {len(todo):,} | on disk {len(saver.known):,} chunks | card {g.device}", flush=True)
@@ -96,7 +92,7 @@ def build(a):
 
     def reader():
         from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(a.readers) as pool:        # many readers: an SSD answers several requests at once
+        with ThreadPoolExecutor(READERS) as pool:        # many readers: an SSD answers several requests at once
             for start in range(0, len(todo), 512):
                 if stop.is_set():
                     break
@@ -111,7 +107,7 @@ def build(a):
         q.put(None)
 
     def ticker():
-        while not stop.wait(a.meter):
+        while not stop.wait(METER_S):
             print(meter.line(g, saver), flush=True)
 
     threading.Thread(target=reader, daemon=True).start()
@@ -163,48 +159,11 @@ def build(a):
           f"| the card waited for files {meter.s['starved']:.0f}s; the reader waited for the card {meter.s['blocked']:.0f}s", flush=True)
 
 
-def load(index):
-    d = Path(index)
-    m = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
-    vec = np.vstack([np.load(d / f"vectors-{n:05d}.npy") for n in m["shards"]]) if m["shards"] else np.zeros((0, 1), dtype=np.float16)
-    hashes = [h for n in m["shards"] for h in (d / f"hashes-{n:05d}.txt").read_text(encoding="ascii").split()]
-    return m, vec, hashes
-
-
-def files(index):
-    for line in (Path(index) / "files.jsonl").read_text(encoding="utf-8").splitlines():
-        try:
-            yield json.loads(line)
-        except ValueError:
-            continue
-
-
 def status(a):
     m = json.loads((Path(a.index) / "manifest.json").read_text(encoding="utf-8"))
     size = sum(f.stat().st_size for f in Path(a.index).iterdir() if f.is_file())
     print(json.dumps({"files": m["files"], "vectors": m["vectors"], "shards": len(m["shards"]), "model": m["model"],
                       "max_tokens": m["max_tokens"], "index_mb": round(size / 1e6, 1)}))
-
-
-def query(a):
-    t = time.perf_counter()
-    m, vec, hashes = load(a.index)
-    where = {}
-    for r in files(a.index):
-        for a1, b1, h in r["c"]:
-            where.setdefault(h, []).append((r["p"], a1, b1))
-    t_load = time.perf_counter() - t
-    g = gpu.Gpu(a.model, max_tokens=m["max_tokens"])
-    t = time.perf_counter()
-    qv = g.embed([a.text])[0].astype(np.float32)
-    scores = vec.astype(np.float32) @ qv
-    top = np.argsort(-scores)[:a.top]
-    t_q = time.perf_counter() - t
-    print(f"{len(hashes):,} vectors loaded in {t_load:.1f}s; answered in {t_q:.2f}s")
-    for i in top:
-        places = where.get(hashes[i], [])
-        p = places[0] if places else ("?", 0, 0)
-        print(f"  {scores[i]:.3f}  {p[0]}:{p[1]}-{p[2]}" + (f"   (+{len(places) - 1} identical copies)" if len(places) > 1 else ""))
 
 
 def main():
@@ -217,17 +176,10 @@ def main():
     b.add_argument("--seconds", type=int, default=0)
     b.add_argument("--max-tokens", type=int, default=256)
     b.add_argument("--token-budget", type=int, default=16384)
-    b.add_argument("--meter", type=float, default=10)
-    b.add_argument("--readers", type=int, default=16)
     s = sub.add_parser("status")
     s.add_argument("index")
-    qy = sub.add_parser("query")
-    qy.add_argument("index")
-    qy.add_argument("text")
-    qy.add_argument("--model", required=True)
-    qy.add_argument("--top", type=int, default=8)
     a = ap.parse_args()
-    {"build": build, "status": status, "query": query}[a.cmd](a)
+    {"build": build, "status": status}[a.cmd](a)
 
 
 if __name__ == "__main__":

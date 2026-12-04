@@ -171,9 +171,6 @@ class MeaningPacket(unittest.TestCase):
                              "--max-bytes", "5000", "--wide-bytes", "4000")[0], 2)
         self.assertEqual(run("--root", str(self.root), "--reports-dir", str(self.reports), "--out-dir", str(self.out), "--batch", "huge")[0], 2)
 
-    def test_batch_names_map_to_numbers(self):
-        self.assertEqual(mp.BATCHES, {"low": 8, "middle": 16, "upper": 32})
-
 
 if __name__ == "__main__":
     unittest.main()

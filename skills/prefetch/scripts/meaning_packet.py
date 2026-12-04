@@ -17,6 +17,7 @@ Exit 0 when every report got a packet, 1 when one failed, 2 when the input is re
 """
 import argparse
 from collections import Counter
+import hashlib
 import json
 import math
 import os
@@ -52,15 +53,24 @@ def chunks(root):
         if Path(rel).suffix.lower() not in CODE or size > MAX_FILE_BYTES:
             continue
         try:
-            lines = code_packet.decode((Path(root) / rel).read_bytes())[0].splitlines()
+            text = code_packet.decode((Path(root) / rel).read_bytes())[0]
         except OSError:
             continue
-        for a in range(0, max(1, len(lines)), STEP):
-            part = lines[a:a + CHUNK]
-            if part and any(s.strip() for s in part):
-                out.append((rel, a + 1, a + len(part), "\n".join(part)))
-            if a + CHUNK >= len(lines):
-                break
+        out.extend((rel, a, b, body) for a, b, body, _ in file_chunks(text))
+    return out
+
+
+def file_chunks(text):
+    """One file's chunks: (first line, last line, text, hash of the text). The one chunk rule, shared with index.py."""
+    lines = text.splitlines()
+    out = []
+    for a in range(0, max(1, len(lines)), STEP):
+        part = lines[a:a + CHUNK]
+        if part and any(s.strip() for s in part):
+            body = "\n".join(part)
+            out.append((a + 1, a + len(part), body, hashlib.blake2b(body.encode("utf-8", "replace"), digest_size=10).hexdigest()))
+        if a + CHUNK >= len(lines):
+            break
     return out
 
 
@@ -260,12 +270,6 @@ def fastest(given, pool, fresh=False):
 
 # ---- the job --------------------------------------------------------------------------------------------------
 
-def is_packet(path):
-    with open(path, "rb") as f:
-        first = f.readline(len(MARKER) * 4)
-    return first.rstrip(b"\r\n") == MARKER.encode("utf-8")
-
-
 def build_all(root, reports, out_dir, max_bytes, wide_bytes, embedders=None, note=""):
     """embedders: none, one, or several models; each adds one ranking to the merge."""
     cs = chunks(root)
@@ -297,7 +301,7 @@ def build_all(root, reports, out_dir, max_bytes, wide_bytes, embedders=None, not
             order = fuse(*orders)
         head = f"{MARKER}\nA script chose this code for the report below; the files themselves are the truth.\n\n# The report\n\n{text}\n\n"
         targets = [(out_dir / report.name, max_bytes)] + ([(out_dir / "wide" / report.name, wide_bytes)] if wide_bytes else [])
-        blocked = next((str(p) for p, _ in targets if p.exists() and not is_packet(p)), None)
+        blocked = next((str(p) for p, _ in targets if p.exists() and not code_packet.is_packet(p, MARKER)), None)
         if blocked:
             rows.append(row | {"error": f"{blocked} exists and is not a meaning packet; not replaced"})
             continue

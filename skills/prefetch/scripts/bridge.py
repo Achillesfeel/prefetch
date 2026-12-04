@@ -54,6 +54,9 @@ def main(argv):
         for flag in ("--limit", "--max-bytes", "--out"):
             if flag in rest:
                 i = rest.index(flag)
+                if i + 1 >= len(rest):
+                    print(f"{flag} needs a value\n\n{__doc__}")
+                    return 2
                 opt[flag] = rest[i + 1]
                 del rest[i:i + 2]
     try:
