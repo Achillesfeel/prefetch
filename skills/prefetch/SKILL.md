@@ -1,6 +1,6 @@
 ---
 name: prefetch
-description: Fetch everything a job will read before the work starts, with a script, so the work is not spent on fetching. Use it before launching headless or bare agents, to build each one a packet of what it must read (the code a plain-language report is about, the code and tests a brief names, or a whole folder); whenever a task needs three or more read-only GitHub REST calls (commits, PRs, issues, files, releases, API pages); and for the subjects of a list of commit SHAs. Also use it when someone asks how to cut an agent's tool calls, turns or cost, how to find the code for a bug report, whether an agent can work with no tools, or how to use a graphics card to prepare what agents read. The launching chat or an orchestrator agent runs it; the agents that read need neither this skill nor any tool. Not for step-by-step debugging where each read depends on the last, one or two reads, writes, GraphQL, or a chat's own local reads.
+description: "Fetch everything a job will read before it starts, by script: a packet for each headless agent (the code a report is about, the files a brief names, or a whole folder), a count of a big tree that finds every copy, a live index to check one finding exactly, or three or more GitHub reads at once. Not for one or two reads, writes or step-by-step debugging."
 ---
 
 # Prefetch
