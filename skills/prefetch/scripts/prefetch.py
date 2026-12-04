@@ -11,6 +11,9 @@ import sys
 import time
 from urllib.parse import unquote, urlsplit
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from packet import read_list_file  # noqa: E402  (the one list-file decoder)
+
 REFUSED = "Supply a relative REST endpoint on the current GitHub host."
 RATE_LIMITED = re.compile(r"HTTP 429|rate limit", re.IGNORECASE)
 RETRY_AFTER = re.compile(r"retry[- ]after\W{0,3}(\d+)", re.IGNORECASE)
@@ -171,17 +174,6 @@ def list_entries(text):
         path, tab, jq = line.partition("\t")
         entries.append((path.strip(), jq.strip() if tab and jq.strip() else None))
     return entries
-
-
-def read_list_file(path):
-    """UTF-8 (with or without BOM) or UTF-16 with a BOM, as PowerShell 5's > writes."""
-    data = path.read_bytes()
-    encoding = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
-    try:
-        return data.decode(encoding)
-    except UnicodeDecodeError:
-        raise ValueError(f"Cannot decode list file {path} as {encoding}. "
-                         "Save it as UTF-8, or as UTF-16 with a BOM.") from None
 
 
 def main(argv=None):

@@ -64,10 +64,52 @@ class Held:
             for rel, (size, mtime, h) in hashes.items():
                 groups.setdefault(h, []).append(rel)
             self.copies = {rel: groups[h] for rel, (_, _, h) in hashes.items() if len(groups[h]) > 1}
-        self.gpu = gpu.Gpu(model, max_tokens=m["max_tokens"], token_budget=4096)
-        self.gpu.embed(["warm up"])
+        self.model, self.max_tokens = model, m["max_tokens"]
+        self.gpu_lock, self.gpu, self.device = threading.Lock(), None, None
+        self.gpu_loads, self.gpu_releases, self.gpu_load_seconds, self.gpu_used = [], 0, [], time.monotonic()
+        self.embedding = None
+        self.embed(["warm up"])
         self.load_seconds = time.perf_counter() - t
         self.asked, self.refreshing, self.last_refresh = 0, False, None
+
+    def embed(self, texts):
+        """Embed on the card, loading the model first if it was released. Every load is timed."""
+        with self.gpu_lock:
+            if self.gpu is None:
+                t = time.perf_counter()
+                self.gpu = gpu.Gpu(self.model, device=self.device or "auto", max_tokens=self.max_tokens, token_budget=4096)
+                self.device = self.gpu.device
+                self.gpu_load_seconds.append(round(time.perf_counter() - t, 2))
+            self.embedding = (time.monotonic(), len(texts))
+            try:
+                return self.gpu.embed(texts)
+            finally:
+                self.embedding = None
+                self.gpu_used = time.monotonic()
+
+    def stalled(self, base, per_text):
+        """Seconds an embedding has run past its allowance (base + per_text per text), or 0. Read without the lock."""
+        e = self.embedding
+        if not e:
+            return 0, 0
+        over = time.monotonic() - e[0] - (base + per_text * e[1])
+        return (over, e[1]) if over > 0 else (0, 0)
+
+    def release_gpu(self, idle):
+        """Free the card's memory when nothing was embedded for `idle` seconds. The index stays in RAM; only
+        a question that needs a new embedding (ask, or a changed file) pays one reload."""
+        if not self.gpu_lock.acquire(blocking=False):      # an embedding is running: nothing to release, and the
+            return False                                   # watchdog must never wait behind a card that may be stuck
+        try:
+            if self.gpu is not None and time.monotonic() - self.gpu_used >= idle:
+                self.gpu = None
+                import gc
+                gc.collect()
+                self.gpu_releases += 1
+                return True
+            return False
+        finally:
+            self.gpu_lock.release()
 
     def _set_file(self, r):
         old = self.files.get(r["p"])
@@ -101,21 +143,20 @@ class Held:
                     new_t.append(f"{rel}\n{body}")
             records.append({"p": rel, "s": st.st_size, "m": st.st_mtime_ns, "c": [[c[0], c[1], c[3]] for c in cs]})
         if new_h:
-            vec = self.gpu.embed(new_t)
-            self.saver.add(new_h, vec, new_t)
+            vec = self.embed(new_t)
             with self.lock:
+                self.saver.add(new_h, vec, new_t)
                 self.vec = np.vstack([self.vec, vec.astype(np.float32)])
                 for h, x in zip(new_h, new_t):
                     self.row[h] = len(self.hashes)
                     self.hashes.append(h)
                     self.texts.append(x)
-        with self.lock:
+        with self.lock:                                    # one writer at a time: a refresh and a question cannot race for a shard
             for r in records:
                 self._set_file(r)
-        for r in records:
-            self.saver.add_file(r)
-        if self.saver.rows:
-            self.saver._write(len(self.saver.rows))        # changes go to the SSD copy at once, not at the next full shard
+                self.saver.add_file(r)
+            if self.saver.rows:
+                self.saver._write(len(self.saver.rows))    # changes go to the SSD copy at once, not at the next full shard
         return len(new_h)
 
     def refresh(self):
@@ -149,9 +190,32 @@ class Held:
         finally:
             self.refreshing = False
 
+    def readable(self, rel):
+        """May the holder read this path? Only what a refresh would index: inside the root, no secret name or folder,
+        a code or text type, not too big. Anything else is refused before the disk is touched."""
+        if not rel or "\\" in rel or rel.startswith("/") or ":" in rel:
+            return False                                   # backslashes, UNC, absolute and drive paths: refused unread
+        parts = rel.split("/")
+        if any(p in ("", ".", "..") for p in parts):
+            return False
+        if mp.code_packet.secret_path(parts) or mp.code_packet.looks_secret(parts[-1]):
+            return False
+        if any(p.lower() in {s.lower() for s in mp.folder_packet.packet.SKIP_FOLDERS} for p in parts[:-1]) or Path(rel).suffix.lower() not in mp.CODE:
+            return False
+        p = (self.root / rel).resolve()
+        if not p.is_relative_to(self.root.resolve()):
+            return False
+        try:
+            return 0 < p.stat().st_size <= mp.MAX_FILE_BYTES
+        except OSError:
+            return False
+
     def current(self, rel):
-        """True when the file on disk is the one that was indexed. A changed file is re-read first."""
+        """True when the file on disk is the one that was indexed. A changed file is re-read first; a file not yet
+        indexed is read only when a refresh would have indexed it too."""
         r = self.files.get(rel)
+        if not r and not self.readable(rel):
+            return False, "not an indexed text file, and not one the holder may read"
         try:
             st = (self.root / rel).stat()
         except OSError:
@@ -210,7 +274,7 @@ class Held:
 
     def ask(self, report, limit):
         t = time.perf_counter()
-        q = self.gpu.embed([report])[0].astype(np.float32)
+        q = self.embed([report])[0].astype(np.float32)
         with self.lock:
             scores = self.vec @ q
             top = np.argpartition(-scores, min(CANDIDATES, len(scores) - 1))[:CANDIDATES]
@@ -240,7 +304,9 @@ class Held:
 
     def status(self):
         return {"live": True, "refreshing": self.refreshing, "files": len(self.files), "chunks": len(self.hashes), "ram_mb": round(self.ram_mb()),
-                "asked": self.asked, "last_refresh": self.last_refresh}
+                "asked": self.asked, "last_refresh": self.last_refresh, "card": self.device, "card_held": self.gpu is not None,
+                "card_loads_seconds": self.gpu_load_seconds[-5:], "card_loads": len(self.gpu_load_seconds), "card_releases": self.gpu_releases,
+                "card_idle_seconds": round(time.monotonic() - self.gpu_used)}
 
 
 def start(a):
@@ -256,9 +322,12 @@ def start(a):
     ticket = secrets.token_hex(16)   # a random pass made at start-up, written to LIVE.json
     d = Path(a.index)
 
+    note_lock = threading.Lock()
+
     def note():
+      with note_lock:                                       # the request handler and the card keeper both write it
         n = {"pid": os.getpid(), "port": server.server_address[1], "token": ticket, "root": str(Path(a.root).resolve()),
-             "reserved": res.notes, "loaded_in_seconds": round(held.load_seconds, 1), "card": held.gpu.device, "since": since, **held.status()}
+             "reserved": res.notes, "loaded_in_seconds": round(held.load_seconds, 1), "since": since, **held.status()}
         tmp = d / "LIVE.json.tmp"
         tmp.write_text(json.dumps(n, indent=1), encoding="utf-8")
         os.replace(tmp, d / "LIVE.json")
@@ -268,11 +337,11 @@ def start(a):
             pass
 
         def do_POST(self):
-            if self.headers.get("X-Token") != ticket:
+            if not secrets.compare_digest((self.headers.get("X-Token") or "").encode("utf-8", "replace"), ticket.encode()):
                 return self._send({"error": "wrong or missing token"}, 403)
-            b = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             held.asked += 1
             try:
+                b = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
                 if self.path == "/stop":
                     self._send({"stopping": True})
                     threading.Thread(target=server.shutdown, daemon=True).start()
@@ -284,8 +353,8 @@ def start(a):
                        "/copies": lambda: held.copies_of(b["path"]),
                        "/refresh": held.refresh,
                        "/status": held.status}[self.path]()
-            except KeyError as exc:
-                return self._send({"error": f"missing or unknown: {exc}"}, 400)
+            except (KeyError, ValueError, TypeError, AttributeError) as exc:
+                return self._send({"error": f"missing, unknown or malformed: {exc}"}, 400)
             self._send(out)
             if self.path == "/refresh":
                 note()
@@ -303,7 +372,7 @@ def start(a):
     note()
     ram = held.ram_mb()
     print(f"LIVE: {len(held.files):,} files, {len(held.hashes):,} chunks in {ram:,.0f} MB of RAM (limit {a.ram_mb:,} MB), loaded from the SSD copy in "
-          f"{held.load_seconds:.1f}s, card {held.gpu.device}, port {server.server_address[1]}" + (" | OVER THE RAM LIMIT" if ram > a.ram_mb else ""), flush=True)
+          f"{held.load_seconds:.1f}s, card {held.device}, port {server.server_address[1]}" + (" | OVER THE RAM LIMIT" if ram > a.ram_mb else ""), flush=True)
 
     def keeper():
         while True:
@@ -314,6 +383,22 @@ def start(a):
                 print(f"refresh {held.last_refresh}: {r}", flush=True)
     if a.every > 0:
         threading.Thread(target=keeper, daemon=True).start()
+
+    def card_keeper():
+        """Free the card after --gpu-idle seconds without an embedding, and force-shut a stalled card: an embedding
+        that runs --card-timeout seconds past its allowance ends the process hard (exit 3), so `holder.py keep`
+        brings it back from the SSD copy in about a second with the card's memory freed by the system."""
+        while True:
+            time.sleep(1.0)
+            over, n = held.stalled(a.card_timeout, 0.05)       # checked first: a stall matters more than idleness
+            if over:
+                print(f"card stalled: an embedding of {n} texts ran {over:.0f}s past its allowance; force-shut (exit 3)", flush=True)
+                (d / "LIVE.json").unlink(missing_ok=True)
+                os._exit(3)
+            if a.gpu_idle > 0 and held.release_gpu(a.gpu_idle):
+                print(f"card released after {a.gpu_idle}s idle (loads so far {held.gpu_load_seconds})", flush=True)
+                note()
+    threading.Thread(target=card_keeper, daemon=True).start()
     try:
         server.serve_forever()
     finally:
@@ -334,6 +419,8 @@ def main():
     s.add_argument("--every", type=int, default=300)
     s.add_argument("--ram-mb", type=int, default=3000)
     s.add_argument("--port", type=int, default=0)
+    s.add_argument("--gpu-idle", type=float, default=30, help="free the card after this many seconds without an embedding (0: hold it); a reload costs about 0.35 s")
+    s.add_argument("--card-timeout", type=float, default=60, help="force-shut when one embedding runs this many seconds past 0.05 s a text")
     s.add_argument("--reserve", action="store_true", help="lock the index pieces, pin the memory and keep the computer awake")
     k = sub.add_parser("keep", help="run start and bring it back if it ever dies; a stop through the bridge ends both")
     k.add_argument("rest", nargs=argparse.REMAINDER)
