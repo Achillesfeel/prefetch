@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.3 (4 December 2026)
+
+- The skill's description now names what it does: packets for headless agents, the count that finds every copy in a big tree, the live index for checking one finding, and parallel GitHub reads. No script changed.
+
 ## 1.4.1 (4 December 2026)
 
 - The plugin now shows as "Datasets Frontier Prefetch".
