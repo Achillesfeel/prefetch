@@ -1,6 +1,7 @@
 {
   "name": "prefetch",
-  "version": "1.4.0",
+  "displayName": "Datasets Frontier Prefetch",
+  "version": "1.4.1",
   "description": "Fetch everything a job will read before the work starts. A tokenless count finds every copy in a big tree; a warm index, a holder and a bridge keep a directory live in RAM so an agent can confirm one finding exactly; meaning, code and folder packets feed headless agents; parallel read-only gh api reads. The launching chat or an orchestrator runs it; the agents that read need no skill and no tool.",
   "author": {
     "name": "Datasets Frontier"

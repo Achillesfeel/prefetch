@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.1 (4 December 2026)
+
+- The plugin now shows as "Datasets Frontier Prefetch".
+- No script or skill text changed.
+
 ## 1.4.0 (4 December 2026)
 
 - **Tokenless count.** `scripts/count.py` walks a tree, opens nothing, then hashes only the files that could be copies. Its report says, for each folder, how much has an identical copy elsewhere and how much exists nowhere else. No model and no tokens.
