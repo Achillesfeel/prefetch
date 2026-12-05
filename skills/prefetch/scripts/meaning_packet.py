@@ -7,6 +7,8 @@ the best chunks fill the packet up to --max-bytes, numbered. The project is inde
 
 It reads only inside --root, never follows a link out of it, and never opens a file that looks like a secret.
 Without the optional parts (numpy, onnxruntime, tokenizers and a model folder) it still works, on keywords alone.
+With no --model-dir it uses every default model installed (both of bge-small and jina code when both are there),
+else one, else keywords alone. Chunks are padded only to the next of 64, 128, 256 or 512 tokens.
 
 Usage:
   meaning_packet.py --root PROJECT --reports-dir REPORTS --out-dir PACKETS [--max-bytes 24000] [--wide-bytes 60000]
@@ -41,6 +43,14 @@ DATA = frozenset((".log", ".out", ".err", ".json", ".jsonl", ".csv", ".tsv", ".l
 CODE = frozenset(folder_packet.TEXT) - DATA
 MODEL_ENV = "PREFETCH_MODEL_DIR"
 DEFAULT_MODEL = Path.home() / ".cache" / "prefetch" / "bge-small-en-v1.5"
+# With no --model-dir and no PREFETCH_MODEL_DIR, every default model found in these places is used and the
+# rankings merged:
+# the small model plus the code model found the most (47 of 54 bugs, against 41 and 38 alone).
+MODEL_PLACES_ENV = "PREFETCH_MODEL_PLACES"   # more folders to look in, joined as PATH is (; on Windows, : elsewhere)
+MODEL_PLACES = (Path.home() / ".cache" / "prefetch",) + tuple(
+    Path(p) for p in os.environ.get(MODEL_PLACES_ENV, "").split(os.pathsep) if p.strip())
+DEFAULT_MODELS = ((("bge-small-en-v1.5", "bge-small"), "cls"), (("jina-embeddings-v2-base-code", "jina-code"), "mean"))
+BUCKETS = (64, 128, 256, 512)             # a chunk is padded only to the next of these, not always to 512
 
 
 # ---- chunks ---------------------------------------------------------------------------------------------------
@@ -139,6 +149,20 @@ def model_dir(given=None):
     return (d, onnx) if onnx and (d / "tokenizer.json").is_file() else (d, None)
 
 
+def default_models():
+    """[(folder, pooling)] when no --model-dir is given: PREFETCH_MODEL_DIR alone if set, else each default model
+    installed in one of MODEL_PLACES (both when both are there), else [(None, "cls")], which falls back to keywords."""
+    env = os.environ.get(MODEL_ENV)
+    if env:
+        return [(env[:-5], "mean") if env.endswith("@mean") else (env, "cls")]
+    found = []
+    for names, pool in DEFAULT_MODELS:
+        d = next((place / n for n in names for place in MODEL_PLACES if model_dir(place / n)[1]), None)
+        if d:
+            found.append((str(d), pool))
+    return found or [(None, "cls")]
+
+
 def missing_parts(given=None):
     """What stands between this machine and meaning ranking: an empty list means it can run."""
     import importlib.util
@@ -161,16 +185,35 @@ def devices():
     return out
 
 
+def budget_for(batch):
+    """Tokens in one card call: --batch counts rows at the full 512 tokens, so batch 16 is 8,192 tokens."""
+    return batch * MAX_TOKENS
+
+
+def plan(lengths, budget):
+    """[(bucket length, [chunk numbers])], one item per card call. Each chunk goes to the smallest bucket that
+    holds it, and a call holds budget // length rows, so short chunks go many at a time (the owner's gpu.py)."""
+    groups = {}
+    for i, n in enumerate(lengths):
+        groups.setdefault(next((b for b in BUCKETS if n <= b), MAX_TOKENS), []).append(i)
+    out = []
+    for length in sorted(groups):
+        rows = max(1, budget // length)
+        out += [(length, groups[length][s:s + rows]) for s in range(0, len(groups[length]), rows)]
+    return out
+
+
 class Embedder:
     def __init__(self, given, device, batch=DEFAULT_BATCH, pool="cls"):
         import numpy as np
         import onnxruntime as ort
         from tokenizers import Tokenizer
-        self.np, self.batch, self.pool = np, batch, pool
+        self.np, self.batch, self.pool, self.budget = np, batch, pool, budget_for(batch)
         d, onnx = model_dir(given)
         self.tok = Tokenizer.from_file(str(d / "tokenizer.json"))
+        self.tok.no_padding()
         self.tok.enable_truncation(MAX_TOKENS)
-        self.tok.enable_padding(length=MAX_TOKENS)
+        self.pad = self.tok.token_to_id("[PAD]") or self.tok.token_to_id("<pad>") or 0
         so = ort.SessionOptions()
         so.enable_mem_pattern = False
         so.log_severity_level = 3
@@ -186,22 +229,29 @@ class Embedder:
         self.fell_back = device != "cpu" and self.sess.get_providers()[0] == "CPUExecutionProvider"
 
     def embed(self, texts):
-        np, out = self.np, []
-        for i in range(0, len(texts), self.batch):
-            part = list(texts[i:i + self.batch])
-            real = len(part)
-            enc = self.tok.encode_batch(part + [""] * (self.batch - real))   # one fixed shape: compiled once
-            feed = {"input_ids": np.array([e.ids for e in enc], dtype=np.int64),
-                    "attention_mask": np.array([e.attention_mask for e in enc], dtype=np.int64),
-                    "token_type_ids": np.zeros((self.batch, MAX_TOKENS), dtype=np.int64)}
+        np = self.np
+        ids = [e.ids for e in self.tok.encode_batch(list(texts))]
+        out = None
+        for length, where in plan([len(r) for r in ids], self.budget):
+            rows = max(1, self.budget // length)              # every call of a length is full: each shape compiles once
+            arr = np.full((rows, length), self.pad, dtype=np.int64)
+            mask = np.zeros((rows, length), dtype=np.int64)
+            for r, i in enumerate(where):
+                arr[r, :len(ids[i])] = ids[i]
+                mask[r, :len(ids[i])] = 1
+            mask[len(where):, 0] = 1                          # an empty row still needs one token to attend to
+            feed = {"input_ids": arr, "attention_mask": mask, "token_type_ids": np.zeros_like(arr)}
             hidden = self.sess.run(None, {k: v for k, v in feed.items() if k in self.inputs})[0]
             if self.pool == "cls":
                 vec = hidden[:, 0, :]
             else:
-                mask = feed["attention_mask"][:, :, None].astype(np.float32)
-                vec = (hidden * mask).sum(1) / np.maximum(mask.sum(1), 1)
-            out.append((vec / np.maximum(np.linalg.norm(vec, axis=1, keepdims=True), 1e-9))[:real])
-        return np.vstack(out)
+                m = mask[:, :, None].astype(np.float32)
+                vec = (hidden * m).sum(1) / np.maximum(m.sum(1), 1)
+            vec = (vec / np.maximum(np.linalg.norm(vec, axis=1, keepdims=True), 1e-9))[:len(where)]
+            if out is None:
+                out = np.zeros((len(ids), vec.shape[1]), dtype=np.float32)
+            out[where] = vec
+        return out
 
 
 PROBE_BATCH = 4
@@ -314,9 +364,15 @@ def build_all(root, reports, out_dir, max_bytes, wide_bytes, embedders=None, not
     return rows
 
 
-def probe(given, pool):
+def will_use(models):
+    """What a build with these models will merge: each folder that can run, or 'keywords only'."""
+    ready = [f"{model_dir(d)[0]} ({pool})" for d, pool in models if not missing_parts(d)]
+    return ready or "keywords only"
+
+
+def probe(given, pool, use=None):
     lacking = missing_parts(given)
-    out = {"model_dir": str(model_dir(given)[0]), "missing": lacking, "batch_sizes": BATCHES,
+    out = {"model_dir": str(model_dir(given)[0]), "missing": lacking, "will_use": use or will_use([(given, pool)]), "batch_sizes": BATCHES,
            "example": "On one laptop (8 GB graphics card, 16 logical processors) a 33-million-parameter model ran at 95 chunks a "
                       "second on the card against 10 on the processor. Batch 16 used about 1 GB of the card's memory. Loading "
                       "three models at batch 32 used 6.3 GB and ran well; batch 64 filled all 8 GB and stalled."}
@@ -338,17 +394,20 @@ def main(argv=None):
     ap.add_argument("--out-dir", help="Where the packets go: <out-dir>/<report name>.")
     ap.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES, help=f"A packet's size limit (default {DEFAULT_MAX_BYTES:,}).")
     ap.add_argument("--wide-bytes", type=int, default=0, help="Also write a larger packet per report in <out-dir>/wide, for a second pass.")
-    ap.add_argument("--model-dir", action="append", help=f"An embedding model's folder (default: ${MODEL_ENV}, else {DEFAULT_MODEL}). "
+    ap.add_argument("--model-dir", action="append", help=f"An embedding model's folder (default: ${MODEL_ENV}, else bge-small and jina code, each when found "
+                    f"in {' or '.join(str(p) for p in MODEL_PLACES)}). "
                     "Repeat it to merge the rankings of several models; add @mean to a folder whose model needs mean pooling.")
     ap.add_argument("--device", default="auto", help="auto (time each device and use the fastest), cpu, cuda, or dml:N.")
-    ap.add_argument("--batch", default=str(DEFAULT_BATCH), help="Chunks embedded at once: a number, or low, middle or upper (8, 16, 32).")
+    ap.add_argument("--batch", default=str(DEFAULT_BATCH), help="Chunks of 512 tokens embedded at once: a number, or low, middle or upper (8, 16, 32). "
+                    "Shorter chunks go more at a time in the same tokens.")
     ap.add_argument("--keywords-only", action="store_true", help="Skip meaning ranking even when it is available.")
     ap.add_argument("--probe", action="store_true", help="Say what this machine has and how fast each device is, then stop.")
     ap.add_argument("--jsonl", action="store_true", help="Print each row as one JSON line.")
     a = ap.parse_args(argv)
-    models = [(m[:-5], "mean") if m and m.endswith("@mean") else (m, "cls") for m in (a.model_dir or [None])]
+    models = [(m[:-5], "mean") if m.endswith("@mean") else (m, "cls") for m in a.model_dir] if a.model_dir else default_models()
     if a.probe:
-        print(json.dumps([probe(d, pool) for d, pool in models] if len(models) > 1 else probe(*models[0]), indent=1))
+        use = will_use(models)
+        print(json.dumps([probe(d, pool, use) for d, pool in models] if len(models) > 1 else probe(*models[0], use), indent=1))
         return 0
     batch = BATCHES.get(a.batch) or (int(a.batch) if a.batch.isdigit() else 0)
     if not a.root or not a.out_dir or not (a.reports_dir or a.report):
@@ -360,12 +419,12 @@ def main(argv=None):
     reports = [Path(p) for p in a.report] + (sorted(Path(a.reports_dir).glob("*.md")) if a.reports_dir else [])
     if not reports:
         ap.error("no reports found")
-    embedders, note = [], ""
+    embedders, notes, lacked = [], [], []
     for given, pool in ([] if a.keywords_only else models):
         lacking = missing_parts(given)
-        if lacking:
-            note = "keywords only; meaning ranking needs: " + ", ".join(lacking)
-            break
+        if lacking:                           # this model is left out; any other still runs
+            lacked.append(lacking)
+            continue
         device = fastest(given, pool)[0] if a.device == "auto" else a.device
         try:
             e = Embedder(given, device, batch, pool)
@@ -373,7 +432,11 @@ def main(argv=None):
                 e.device = "cpu"
             embedders.append(e)
         except Exception as exc:
-            note = f"a model did not load on {device}: {type(exc).__name__}"
+            notes.append(f"a model did not load on {device}: {type(exc).__name__}")
+    if lacked:
+        notes.insert(0, ("keywords only; meaning ranking needs: " if not embedders else "a model was left out; it needs: ")
+                     + ", ".join(dict.fromkeys(x for one in lacked for x in one)))
+    note = "; ".join(notes)
     rows = build_all(Path(a.root), reports, Path(a.out_dir), a.max_bytes, a.wide_bytes, embedders, note)
     print("\n".join(json.dumps(r) for r in rows) if a.jsonl else json.dumps(rows, indent=1))
     return 0 if all(r["ok"] for r in rows) else 1

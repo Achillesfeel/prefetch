@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.0 (5 December 2026)
+
+- **Meaning packets merge two models by default** when both are installed (`bge-small-en-v1.5` and `jina-embeddings-v2-base-code`), fall back to one, then to keywords alone with a note. `--probe` prints which it will use.
+- **More places to keep models:** `~/.cache/prefetch` first, then each folder named in the `PREFETCH_MODEL_PLACES` variable. `PREFETCH_MODEL_DIR` still wins when set.
+- **Faster on the graphics card:** chunks are padded by length bucket (64, 128, 256, 512) in place of always 512, and the index picks its token budget from the chunk size (4,096 up to 256 tokens, 8,192 above).
+- The page's pack sizes are in tokens: about 1.0 MB of notes or 2.0 MB of numbered code for a 1,000,000-token model.
+- 183 offline tests.
+
 ## 1.6.0 (5 December 2026)
 
 - **New: lane.py** holds a folder open for a big run: open, changed, check, compare, close.
