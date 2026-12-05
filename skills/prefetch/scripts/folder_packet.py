@@ -123,8 +123,9 @@ def build(root, max_bytes, head):
         shown += 1
     all_shown = f"\n(Shown: all {shown:,} text files.)\n"
     text += "".join(blocks) + (all_shown if shown == len(texts) else cut.format(shown, len(texts)))
-    return text, {"files": total, "megabytes": round(mb, 1), "text_files": len(texts), "shown": shown,
-                  "secrets_skipped": secrets}
+    facts = {"files": total, "megabytes": round(mb, 1), "text_files": len(texts), "shown": shown, "secrets_skipped": secrets}
+    note = packet.size_note(sum(n for _, n in texts), len(texts))   # the folder's text, not the capped packet
+    return text, facts | ({"note": note} if note else {})
 
 
 def make(index, folder, out, max_bytes, head):
@@ -139,7 +140,8 @@ def make(index, folder, out, max_bytes, head):
         out.write_text(text, encoding="utf-8", newline="\n")
     except OSError as exc:
         return row | {"error": str(exc)}
-    return row | facts | {"ok": True, "bytes": len(text.encode("utf-8"))}
+    note = facts.pop("note", None)
+    return row | facts | {"ok": True, "bytes": len(text.encode("utf-8"))} | ({"note": note} if note else {})
 
 
 def out_names(folders):

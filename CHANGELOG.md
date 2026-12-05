@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.0 (5 December 2026)
+
+- **New: lane.py** holds a folder open for a big run: open, changed, check, compare, close.
+- The scripts say when a reading is big enough for a planned bare-agents run (over 60,000 bytes; over 300,000, several agents).
+- **Fixed: the bridge failed on a character Windows cannot print.** It printed CONFIRMED, then its usage text, and exited 2.
+- Dollar amounts are written in words.
+- A new test runs each test file directly and checks it runs every test in it.
+
 ## 1.5.0 (4 December 2026)
 
 - **Fixed: the live holder read any path it was asked for**, including a file outside the folder or one with a secret name. It now reads only what a refresh would index.

@@ -41,7 +41,16 @@ def call(index, path, payload):
         sys.exit(3)
 
 
+def utf8_out():
+    # Run with -I, Python ignores PYTHONUTF8, so on Windows a pipe gets cp1252 and an arrow in a held line
+    # raised UnicodeEncodeError (a ValueError), which read as bad usage. Write UTF-8, and never crash on a character.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv):
+    utf8_out()
     args = list(argv)
     verbs = ("status", "confirm", "lines", "find", "ask", "copies", "refresh", "stop")
     index = os.environ.get("PREFETCH_LIVE") if args and args[0] in verbs else (args.pop(0) if args else None)

@@ -192,6 +192,9 @@ def report(a):
     for name, v in sorted(stat.items(), key=lambda kv: -kv[1][1])[:a.top]:
         print(f"{name[:46]:46} {v[0]:>8,} {v[1] / 1e6:>8,.0f} {v[2]:>18,} {v[3] / 1e6:>7,.0f} {v[4]:>19,} {v[5] / 1e6:>7,.0f} {(v[1] - v[3] - v[5]) / 1e6:>16,.0f}")
     (Path(a.index) / "report.json").write_text(json.dumps({k: v for k, v in stat.items()}), encoding="utf-8")
+    note = code_packet.size_note(total, len(files))
+    if note:
+        print(f"\n{note}")
 
 
 def main():

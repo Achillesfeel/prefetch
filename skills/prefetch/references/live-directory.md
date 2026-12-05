@@ -83,6 +83,44 @@ python3 -I -B "<installed skill>/scripts/bridge.py" "<index>" status
 - The bridge needs only the standard library. Exit 3 means the directory is not live.
 - A script can confirm faster than an agent. Have agents hand back `path | line | quoted words`, and let a script run `confirm` on each before a dearer model sees them: 57 picks were checked in 0.6 seconds this way.
 
+## A lane for a big run
+
+A lane holds one run's folder open from start to end, then closes it with one short page. The chat that conducts the run opens it, when it decides to. The launchers do not start it, and the bare agents inside the run never use it: they stay a chain and do not talk to each other.
+
+Open one for a large run, or when a second chat will verify the first chat's findings.
+
+```bash
+python -I -B "<installed skill>/scripts/lane.py" open "<root>" "<lane>" --note "<what the run is>" [--model "<model folder>"] [--every 60]
+python -I -B "<installed skill>/scripts/lane.py" changed "<lane>"
+python -I -B "<installed skill>/scripts/lane.py" check "<lane>" findings.tsv --out checked.tsv
+python -I -B "<installed skill>/scripts/lane.py" compare checked-a.tsv checked-b.tsv
+python -I -B "<installed skill>/scripts/lane.py" close "<lane>" [--page CLOSE.md]
+python -I -B "<installed skill>/scripts/lane.py" status "<lane>"
+```
+
+- `open` counts the root into `<lane>/count-open` (how things were), builds the index, starts `holder.py keep` on it, and writes `<lane>/LANE.json`. Without the model or its packages the lane opens by the count alone, and `LANE.json` says `"held": false`.
+- `changed` lists every file added, changed and deleted since `open`, of any kind. The lane's own folder is left out.
+- `check` takes one finding a line: path, line, quoted words, separated by tabs. Each is confirmed through the holder, or from the file on disk when there is no holder. It writes one row each: CONFIRMED or NOT CONFIRMED, and whether on that exact line.
+- `compare` says which rows two checks agree on, which differ, and which only one has. Exit 0 means they agree; 6 means they differ.
+- `close` writes the closing page (default `<lane>/CLOSE.md`): the note, the times, the counts, the lists (cut at 200 each), and the first line of every `VERIFY-REPORT.md` that was added or changed. Then it stops the holder and marks the lane closed.
+- `status` says open or closed, held or not, since when.
+- Every command prints one JSON object. A second `open` on an open lane is refused with exit 3.
+
+Two parts:
+
+1. **First grab.** Open the lane, then run the work.
+2. **Second grab.** Run `changed` and `check` to confirm the work and find where things went, then `close`.
+
+You never read the whole lane. Jump to the files you wanted changed and confirm them, or look at `changed` to see where the work went.
+
+A second chat on another login on the same computer is told: "enter this lane, run check on these findings, and we compare". It runs `check` with the same findings file, and either chat runs `compare` on the two outputs.
+
+Limits:
+
+- The holder holds text and code only. The count sees every file, so `changed` does too.
+- One lane is one folder. Keep the lane folder outside the root where you can.
+- Close never deletes or moves anything under the root.
+
 ## Limits
 
 - The reservation is for Windows. Elsewhere the holder runs without it and says so.

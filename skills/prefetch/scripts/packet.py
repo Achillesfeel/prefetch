@@ -16,6 +16,20 @@ DEFAULT_TESTS = ("tests/**/*.py", "**/test_*.py", "**/*_test.py", "**/*.test.*",
 MARKER = "# Context packet (built by prefetch packet.py)"
 SHELL_LINE = ("Shell: write paths with forward slashes (`python C:/work/x.py`); the Bash tool halves doubled "
               "backslashes, so write such text to a file and run it.\n")
+NOTE_BYTES = 60_000             # over this, the scripts' output recommends a bare-agents run
+SEVERAL_AGENTS_BYTES = 300_000  # over this, more than one agent's packet: plan several agents
+
+
+def size_note(nbytes, files):
+    """The note a script adds when a reading is big, or None up to NOTE_BYTES. It recommends; it never refuses."""
+    if nbytes <= NOTE_BYTES:
+        return None
+    note = (f"Note: this reading is {nbytes:,} bytes in {files:,} file{'' if files == 1 else 's'}. "
+            "A chat that reads it itself carries it on every later call, so a bare-agents run is recommended: "
+            "plan it, one brief for each agent.")
+    if nbytes > SEVERAL_AGENTS_BYTES:
+        note += " That is more than one agent's packet, so plan several agents."
+    return note
 
 
 def on_windows():
@@ -230,8 +244,9 @@ def build(root, brief, commands, span, globs, max_bytes, clock):
         dropped.append((tests or excerpts).pop()[1])  # the lowest priority goes first: tests, then the last excerpt
     bad = (["the brief"] if bad_brief else []) + [rel for rel in found.wanted if found.loaded[rel][2]]
     warning = ("Bytes that are not valid UTF-8 were replaced in: " + ", ".join(bad)) if bad else ""
+    named_bytes = sum((root / rel).stat().st_size for rel in found.wanted)
     return (text, list(dict.fromkeys(rel for rel, _, _ in excerpts)), [rel for rel, _, _ in tests],
-            [d.replace("`", "") for d in dropped], warning)
+            [d.replace("`", "") for d in dropped], warning, (named_bytes, len(found.wanted)))
 
 
 class Found:
@@ -361,7 +376,7 @@ def make_packet(index, item, clock):
     try:
         if out.exists() and not (out.is_file() and is_packet(out)):
             raise ValueError(f"refusing to replace {out}: it is not a packet this script wrote")
-        text, files, tests, dropped, warning = build(Path(item["root"]), brief, item["commands"], item["span"],
+        text, files, tests, dropped, warning, named = build(Path(item["root"]), brief, item["commands"], item["span"],
                                                      item["tests"], item["max_bytes"], clock)
         data = text.encode("utf-8")
         out.write_bytes(data)
@@ -371,6 +386,9 @@ def make_packet(index, item, clock):
     row.update(ok=True, bytes=len(data), files=files, tests=tests, dropped=dropped)
     if warning:
         row["warning"] = warning
+    note = size_note(*named)
+    if note:
+        row["note"] = note
     return row
 
 
