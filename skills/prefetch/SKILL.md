@@ -23,9 +23,12 @@ An agent pays for its whole conversation again every time it stops to run a tool
 | The subjects of a list of commit SHAs | The local Git recipe | No fetch, input order kept |
 | A big tree: what is in it, and what is a copy of what | **Tokenless count** (`scripts/count.py`) | Run it first. No model and no tokens: 320,000 files counted and every possible copy hashed in about three minutes |
 | The same tree asked about again and again, or one finding to check exactly | **Live directory** (`index.py`, `holder.py`, `bridge.py`) | Index once, hold it in RAM, and answer from memory: exact lines in a tenth of a second |
+| A big run, or a second chat that will verify the first one's findings | **A lane** (`scripts/lane.py`) | Open it before the run, check and compare after, close it with one short page. See "A lane for a big run" in [references/live-directory.md](references/live-directory.md) |
 | A lookup many agents need | One script of your own, run once | Hand every agent the result as a file |
 
-**How much runs at once depends on the user's machine and plan.** Nothing here assumes a size. Before the first run on a machine, time it: `meaning_packet.py --probe` for the graphics card, and the bare-agents plugin's `calibrate.py` for how many agents to run side by side. Offer the user low, middle or upper and use what they pick.
+**Prefetch never starts an agent.** When a result carries a note, the reading is past 60,000 bytes and a bare-agents run is recommended. Plan it first, one brief for each agent: bare agents work best with a targeted brief.
+
+**How much runs at once depends on the user's machine and plan.** Nothing here assumes a size. Before the first run on a machine, time it: `meaning_packet.py --probe` for the graphics card. For how many agents to run side by side, follow "How many at once" in the bare-agents skill. Tell the user your pick and carry on.
 
 ## Meaning packet
 
@@ -74,6 +77,8 @@ python3 -I -B "<installed skill>/scripts/folder_packet.py" --out-dir packets "<f
 
 Each folder gives `packets/<folder name>.md`: its size, a tree two levels deep with counts and megabytes, the file types, then each text file, whole when short and its first 2,500 bytes when not. Notes and results come first, then code, then run output, so the size limit (default 300,000 bytes, about 120,000 tokens) cuts bulk. The last line says how many files were shown out of how many.
 
+When this chat will read the packet itself, not a cheap agent, pass `--max-bytes 60000`: what a chat reads, it carries on every later call.
+
 In the steps, ask the reader to say what it could not tell from what it was shown. A folder packet answers "what is this and what matters in it".
 
 ## Give a packet to a reader with no tools
@@ -101,6 +106,8 @@ For a tree too big to fetch from each time, do the fetching once and keep it.
 3. **Hold** it with `holder.py keep ... --reserve`: one process keeps it in RAM, folds changes in, and writes `LIVE.json` as the notice that the directory is live.
 4. **Bridge** into it with `bridge.py`: `confirm <path> <line> "<words>"` lets an agent check one finding against the real lines instead of trusting a summary.
 
+For a big run, `lane.py open` does the count and the hold in one step before the run, and `lane.py close` writes one short page of what changed after it.
+
 Commands, measured numbers and limits: [references/live-directory.md](references/live-directory.md).
 
 ## Sizing a pack
@@ -114,7 +121,7 @@ Size a pack in tokens, not megabytes: the same megabyte holds very different amo
 
 - Keep the pack under about 800,000 tokens, which leaves room for the longest answer (128,000 tokens). Twelve 2 MB packs of run notes were refused as too long; split in two, all 24 were read.
 - Haiku found 99 of 100 planted markers in packs from 0.5 to 2.3 MB of code, in 12 to 30 seconds each.
-- Work out what the read will cost and say it in the plan. Haiku read 14.4 million tokens for $14.52.
+- Work out what the read will cost and say it in the plan. Haiku read 14.4 million tokens for 14.52 dollars.
 
 ## Safety
 

@@ -46,6 +46,7 @@ Only `root` and `brief` are required. Options given on the command line fill in 
 ### What comes back
 
 - **Rows.** One JSON row per brief, in input order: `index`, `brief`, `out`, `ok`, `bytes`, `files`, `tests`, `dropped`, `error`. With `--jsonl`, each row is printed as its brief finishes.
+- **Note.** A row also has `note` when the files the brief names add up to more than 60,000 bytes: it gives the size and the file count and recommends a bare-agents run. Under that, the row has no `note`.
 - **Failed rows.** An empty brief, a brief that names no file or none that can be read, and a missing root or brief each become a failed row with a plain error. No packet is written for them.
 - **Exit status.** 0 when every brief is ok. 1 when a brief failed. 2 when the input is refused, and then nothing is built.
 
@@ -72,6 +73,7 @@ Only `root` and `brief` are required. Options given on the command line fill in 
 ### What comes back
 
 - **Rows.** One JSON row per folder, in input order: `index`, `folder`, `out`, `ok`, `files`, `megabytes`, `text_files`, `shown`, `secrets_skipped`, `bytes`, `error`. With `--jsonl`, each row is printed as its folder finishes.
+- **Note.** A row also has `note` when the folder's text files together are over 60,000 bytes, whatever the packet's own size: it gives the size and the file count and recommends a bare-agents run. Under that, the row has no `note`.
 - **Exit status.** 0 when every folder is ok. 1 when one failed (the others are still built). 2 when the input is refused.
 
 ## Secrets
