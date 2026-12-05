@@ -48,7 +48,7 @@ Tuning measured on that card (one small model, real code chunks):
 | 256 | 174 | 35 |
 | 512 | 56 | 41 |
 
-Shorter is faster and finds less. Small batches were fastest on the card: a larger `--token-budget` was slower at every length. Use 256 to map a big tree, and 512 where finding the exact code matters.
+Shorter is faster and finds less. Small batches were fastest on the card at 128 and 256 tokens (a `--token-budget` of 4,096); at 512, 8,192 beat 4,096. The largest budget was the slowest at every length. Left out, `--token-budget` follows this: 4,096 up to 256 tokens, 8,192 above. Use 256 to map a big tree, and 512 where finding the exact code matters.
 
 ## 3. Hold
 

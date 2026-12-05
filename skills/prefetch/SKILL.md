@@ -41,7 +41,7 @@ python3 -I -B "<installed skill>/scripts/meaning_packet.py" --root "<project>" -
 - The project is indexed once for all the reports in a run, so pass them together.
 - On Windows, write `python` where these examples say `python3`.
 
-It always ranks by keywords, with the standard library alone. When an embedding model and a runtime are installed it also ranks by meaning on the graphics card and merges the two. Give `--model-dir` twice to merge two models: that is the best result measured, and two small models fit in 8 GB of card memory.
+It always ranks by keywords, with the standard library alone. When an embedding model and a runtime are installed it also ranks by meaning on the graphics card and merges the two. Give `--model-dir` twice to merge two models: that is the best result measured, and two small models fit in 8 GB of card memory. With no `--model-dir` it merges bge-small and jina code when both are installed, and `--probe` says which it will use.
 
 One measured example (54 real bugs, the reports stripped of every file name, 24,000-byte packets, a laptop with an 8 GB card):
 
@@ -117,9 +117,9 @@ Size a pack in tokens, not megabytes: the same megabyte holds very different amo
 | Content | Bytes a token | A safe pack for a 1,000,000-token model |
 |---|---|---|
 | Numbered source code | about 2.4 | 2.0 MB |
-| Run notes, tables, logs | about 1.7 | 1.2 MB |
+| Run notes, tables, logs | about 1.7 | 1.0 MB |
 
-- Keep the pack under about 800,000 tokens, which leaves room for the longest answer (128,000 tokens). Twelve 2 MB packs of run notes were refused as too long; split in two, all 24 were read.
+- Keep the pack under about 800,000 tokens, which leaves room for the longest answer (128,000 tokens). Twelve of sixteen 2 MB packs of run notes were refused as too long (about 1.1 to 1.27 million tokens); split in two, about 0.5 to 0.64 million tokens each, all 24 were read.
 - Haiku found 99 of 100 planted markers in packs from 0.5 to 2.3 MB of code, in 12 to 30 seconds each.
 - Work out what the read will cost and say it in the plan. Haiku read 14.4 million tokens for 14.52 dollars.
 
