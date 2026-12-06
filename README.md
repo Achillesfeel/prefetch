@@ -23,3 +23,10 @@ Requires Python 3.10+. GitHub reads also need the [GitHub CLI](https://cli.githu
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
+
+## Found in earlier runs (to 5 Dec 2026, not re-tested)
+
+Kept from old working notes before a clean-up of this PC (6 Dec). Check before relying on one.
+
+- Prefetch's extra model folders come from PREFETCH_MODEL_PLACES; the code has no machine path.
+- One Haiku prefetch read used 14.4 million tokens and cost $14.52.
