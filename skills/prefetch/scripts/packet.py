@@ -34,7 +34,11 @@ def size_note(nbytes, files):
 
 def on_windows():
     return os.name == "nt"
-PATH_RX = re.compile(r"(?<![\w@.\-/\\:])((?:[A-Za-z]:)?[\w.\-/\\\[\]+~]+)(?::(\d+))?")
+# Keep punctuation in folder names (including Windows sandbox directories).
+# Splitting at '#' could select a different file with the same trailing path.
+PATH_RX = re.compile(
+    r"(?<![\w@.\-/\\:])((?:[A-Za-z]:)?(?:[\w.\-\[\]+~#!{}]*[/\\])*[\w.\-\[\]+~]+)(?::(\d+))?"
+)
 
 
 KNOWN_EXT = frozenset("""py pyi pyw ipynb js mjs cjs ts tsx jsx vue svelte md markdown rst txt json jsonl ps1 psm1 psd1

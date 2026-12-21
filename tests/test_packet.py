@@ -371,6 +371,16 @@ class Odd(Lab):
 
 
 class BriefPaths(Lab):
+    def test_punctuation_in_a_folder_does_not_select_a_different_file(self):
+        make(self.root, {"jobs/quote#1/offer.py": "requested\n", "1/offer.py": "different\n",
+                         "jobs/#!draft.{A}/rev.py": "revision\n"})
+        code, rows, err, body = self.build(r"jobs/quote#1/offer.py:1 and jobs\#!draft.{A}\rev.py:1!")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(rows[0]["files"], ["jobs/quote#1/offer.py", "jobs/#!draft.{A}/rev.py"])
+        self.assertIn("requested", body)
+        self.assertIn("revision", body)
+        self.assertNotIn("different", body)
+
     def test_windows_and_posix_paths_with_a_trailing_line_both_resolve(self):
         make(self.root, {"assistant/job.py": lines(600), "assistant/spine.py": lines(100)})
         code, rows, err, body = self.build("- **Where:** assistant\\job.py:538\n- also assistant/spine.py:70\n",
